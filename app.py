@@ -13,7 +13,7 @@ import yt_dlp
 from yt_dlp.postprocessor.common import PostProcessor
 
 from channel_store import default_path, load_channels, save_channels
-from like_monitor import LikeMonitor, XClient, validate_x_token
+from like_monitor import LikeMonitor, MonitorError, XClient, validate_x_token
 from mode_store import load_folder, load_mode, save_folder, save_mode
 from telegram_upload import TelegramError, send_text, send_video, split_post_text, validate_telegram_settings, validate_telegram_token
 from token_store import TokenStore, TokenStoreError
@@ -43,6 +43,7 @@ class PostRetry:
     prepared: bool = False
     mode: str = TRANSLATE
     original_text: str | None = None
+    text_warning: str | None = None
 
 
 def normalize_url(text):
@@ -181,8 +182,8 @@ class App(tk.Tk):
             self.status.set("Không đọc được chế độ nội dung.")
             self.detail.set(self.mode_error + " Hãy chọn lại chế độ.")
         if self.x_token_load_error:
-            self.status.set("Không đọc được token X.")
-            self.detail.set(self.x_token_load_error)
+            self.status.set("Không đọc được token theo dõi X.")
+            self.detail.set(self.x_token_load_error + " Vẫn có thể đăng thủ công.")
         if self.folder_load_error:
             if self.channel_load_error or self.token_load_error or self.mode_error or self.x_token_load_error:
                 self.detail.set(self.detail.get() + " " + self.folder_load_error)
@@ -257,7 +258,7 @@ class App(tk.Tk):
 
         x_settings = tk.Frame(self.settings, bg=BG)
         x_settings.pack(fill="x", pady=(12, 0))
-        tk.Label(x_settings, text="Nội dung và lượt thích X", font=("Segoe UI", 10, "bold"), bg=BG, fg=INK).grid(row=0, column=0, columnspan=4, sticky="w")
+        tk.Label(x_settings, text="Theo dõi lượt thích X", font=("Segoe UI", 10, "bold"), bg=BG, fg=INK).grid(row=0, column=0, columnspan=4, sticky="w")
         tk.Label(x_settings, text="OAuth user token", bg=BG, fg=INK).grid(row=1, column=0, sticky="w", pady=4)
         self.x_token_entry = tk.Entry(x_settings, textvariable=self.x_token, show="*")
         self.x_token_entry.grid(row=1, column=1, sticky="ew", padx=(12, 0), pady=4)
@@ -266,7 +267,7 @@ class App(tk.Tk):
         self.delete_x_token_button = tk.Button(x_settings, text="Xóa", command=self.delete_x_token, padx=6)
         self.delete_x_token_button.grid(row=1, column=3, padx=(4, 0))
         x_settings.columnconfigure(1, weight=1)
-        tk.Label(x_settings, text="Cần X API: tweet.read để lấy text; thêm like.read, users.read để theo dõi. Token có thể hết hạn.", bg=BG, fg=MUTED, anchor="w", wraplength=530, justify="left").grid(row=2, column=0, columnspan=4, sticky="w")
+        tk.Label(x_settings, text="OAuth chỉ bắt buộc để theo dõi. Đăng thủ công vẫn hoạt động khi không có token.", bg=BG, fg=MUTED, anchor="w", wraplength=530, justify="left").grid(row=2, column=0, columnspan=4, sticky="w")
 
         folder_row = tk.Frame(self.settings, bg=BG)
         folder_row.pack(fill="x", pady=(12, 0))
@@ -391,6 +392,8 @@ class App(tk.Tk):
                 raise ValueError("Hãy chọn kênh Telegram trước khi theo dõi.")
             telegram = validate_telegram_settings(self.telegram_token.get(), self.channels[index]["id"])
             mode = self._content_mode()
+            if not self.x_token.get().strip():
+                raise ValueError("Cần OAuth X để theo dõi lượt thích. Bạn vẫn có thể đăng thủ công.")
             x_token = validate_x_token(self.x_token.get())
             folder = Path(self.folder.get())
             if not folder.is_dir():
@@ -650,7 +653,7 @@ class App(tk.Tk):
                     raise ValueError("Hãy chọn kênh Telegram đã lưu hoặc nhấn Quản lý để thêm kênh.")
                 telegram = validate_telegram_settings(self.telegram_token.get(), self.channels[index]["id"])
                 mode = self._content_mode()
-                x_token = validate_x_token(self.x_token.get())
+                x_token = self.x_token.get().strip()
         except ValueError as exc:
             self.status.set("Chưa thể tải video.")
             self.detail.set(str(exc))
@@ -665,8 +668,6 @@ class App(tk.Tk):
         if telegram:
             try:
                 self._save_token_if_changed(telegram[0])
-                if x_token != self.saved_x_token:
-                    self.saved_x_token = self.x_token_store.save(x_token)
             except TokenStoreError as exc:
                 self.status.set("Không lưu được token.")
                 self.detail.set(str(exc))
@@ -769,10 +770,6 @@ class App(tk.Tk):
             "retries": 3,
         }
         try:
-            text = text_override
-            if telegram and text is None:
-                post_id = re.search(r"/status/(\d+)", url).group(1)
-                text = XClient(x_token).post_text(post_id)
             with yt_dlp.YoutubeDL(options) as downloader:
                 downloader.add_post_processor(RecordFile(downloader, completed), when="after_move")
                 info = downloader.extract_info(url, download=True)
@@ -788,9 +785,25 @@ class App(tk.Tk):
             return
 
         if telegram:
-            self._upload(PostRetry(tuple(completed), 0, url, telegram[1], text, mode=mode), telegram[0])
+            text = text_override
+            warning = None
+            if text is None:
+                description = info.get("description")
+                text = description if isinstance(description, str) else ""
+                warning = ("Text lấy từ X có thể bị rút gọn hoặc mất xuống dòng."
+                           if isinstance(description, str)
+                           else "Không lấy được text; video chỉ kèm link bài gốc.")
+                if x_token:
+                    try:
+                        post_id = re.search(r"/status/(\d+)", url).group(1)
+                        text = XClient(x_token).post_text(post_id)
+                        warning = None
+                    except (MonitorError, ValueError) as exc:
+                        warning = f"Không lấy được text qua X API: {exc} {warning}"
+            self._upload(PostRetry(tuple(completed), 0, url, telegram[1], text, mode=mode,
+                                   text_warning=warning), telegram[0])
         else:
-            self.events.put(("done", (completed, False)))
+            self.events.put(("done", (completed, False, None)))
 
     def _upload(self, retry, token):
         self.events.put(("uploading", retry.paths))
@@ -813,7 +826,7 @@ class App(tk.Tk):
         except (TelegramError, TranslationError) as exc:
             self.events.put(("telegram_error", (replace(retry, sent=sent, text_sent=text_sent), str(exc))))
             return
-        self.events.put(("done", (retry.paths, True)))
+        self.events.put(("done", (retry.paths, True, retry.text_warning)))
 
     def _drain(self):
         try:
@@ -835,7 +848,7 @@ class App(tk.Tk):
                     self.last_file = value[-1]
                     self.reveal_button.config(state="normal")
                 elif kind == "done":
-                    completed, posted = value
+                    completed, posted, warning = value
                     self.post_retry = None
                     self.active_like = None
                     self.retry_button.pack_forget()
@@ -846,6 +859,10 @@ class App(tk.Tk):
                     if self.monitor_failure:
                         self.status.set("Đã đăng; theo dõi X đã dừng.")
                         self.detail.set(self.monitor_failure)
+                    if warning:
+                        if not self.monitor_failure:
+                            self.status.set("Đã đăng; lưu ý nội dung bài viết.")
+                        self.detail.set(warning + " " + self.detail.get())
                     self.reveal_button.config(state="normal")
                     self._finish()
                 elif kind == "telegram_error":
@@ -858,6 +875,8 @@ class App(tk.Tk):
                     self.reveal_button.config(state="normal")
                     self.status.set("Đã tải, nhưng chưa đăng hết lên Telegram.")
                     self.detail.set(f"Đã đăng {retry.sent}/{len(retry.paths)} video tới {retry.channel}. Tệp cuối: {self.last_file}. {message}")
+                    if retry.text_warning:
+                        self.detail.set(self.detail.get() + " " + retry.text_warning)
                     self._finish()
                     self.retry_button.pack(side="right", padx=(8, 0))
                 elif kind == "error":

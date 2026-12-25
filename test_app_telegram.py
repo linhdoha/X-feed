@@ -69,7 +69,7 @@ class DownloadTelegramTests(unittest.TestCase):
         with patch("app.send_video") as send:
             app.App._download(self.state, "https://x.com/u/status/1", Path(self.temp.name), None)
         send.assert_not_called()
-        self.assertEqual(self.state.events.get_nowait(), ("done", (self.paths, False)))
+        self.assertEqual(self.state.events.get_nowait(), ("done", (self.paths, False, None)))
 
     def test_partial_post_failure_retains_downloads_and_reports_count(self):
         with patch("app.send_video", side_effect=[None, TelegramError("Lỗi Telegram")]) as send:
@@ -85,7 +85,7 @@ class DownloadTelegramTests(unittest.TestCase):
             app.App._download(self.state, "https://x.com/u/status/1", Path(self.temp.name), ("123:abc", "@channel"), TRANSLATE, "Nội dung bài viết")
         self.assertEqual(send.call_count, 2)
         self.assertEqual(self.state.events.get_nowait(), ("uploading", tuple(self.paths)))
-        self.assertEqual(self.state.events.get_nowait(), ("done", (tuple(self.paths), True)))
+        self.assertEqual(self.state.events.get_nowait(), ("done", (tuple(self.paths), True, None)))
 
     def test_retry_skips_confirmed_posts_and_retains_progress_on_failure(self):
         retry = app.PostRetry(tuple(self.paths), 1, "https://x.com/u/status/1", "@original")
@@ -98,7 +98,7 @@ class DownloadTelegramTests(unittest.TestCase):
             app.App._upload(self.state, retry, "456:new")
         send.assert_called_once_with("456:new", "@original", self.paths[1], "")
         self.assertEqual(self.state.events.get_nowait(), ("uploading", tuple(self.paths)))
-        self.assertEqual(self.state.events.get_nowait(), ("done", (tuple(self.paths), True)))
+        self.assertEqual(self.state.events.get_nowait(), ("done", (tuple(self.paths), True, None)))
 
     def test_long_text_retry_does_not_repeat_video_or_confirmed_text(self):
         retry = app.PostRetry(tuple(self.paths), 0, "https://x.com/u/status/1", "@channel", "😀" * 3000, prepared=True)
@@ -131,6 +131,49 @@ class DownloadTelegramTests(unittest.TestCase):
                               ("123:abc", "@channel"), TRANSLATE, None, "oauth-token")
         client.return_value.post_text.assert_called_once_with("1")
         self.assertIn("Full\ntext", video.call_args_list[0].args[3])
+
+    def test_manual_post_without_oauth_uses_video_metadata(self):
+        with patch("app.XClient") as client, patch("app.send_video") as video:
+            app.App._download(self.state, "https://x.com/u/status/1", Path(self.temp.name),
+                              ("123:abc", "@channel"), ORIGINAL)
+        client.assert_not_called()
+        self.assertIn("Nội dung bài viết", video.call_args_list[0].args[3])
+        self.state.events.get_nowait()
+        _, (_, posted, warning) = self.state.events.get_nowait()
+        self.assertTrue(posted)
+        self.assertIn("rút gọn", warning)
+
+    def test_x_api_failure_does_not_block_manual_post(self):
+        with patch("app.XClient") as client, patch("app.send_video") as video:
+            client.return_value.post_text.side_effect = app.MonitorError("Token hết hạn")
+            app.App._download(self.state, "https://x.com/u/status/1", Path(self.temp.name),
+                              ("123:abc", "@channel"), ORIGINAL, None, "expired")
+        self.assertIn("Nội dung bài viết", video.call_args_list[0].args[3])
+        self.state.events.get_nowait()
+        _, (_, _, warning) = self.state.events.get_nowait()
+        self.assertIn("Token hết hạn", warning)
+
+    def test_invalid_x_token_does_not_block_manual_post(self):
+        with patch("app.send_video") as video:
+            app.App._download(self.state, "https://x.com/u/status/1", Path(self.temp.name),
+                              ("123:abc", "@channel"), ORIGINAL, None, "invalid token!")
+        self.assertIn("Nội dung bài viết", video.call_args_list[0].args[3])
+        self.state.events.get_nowait()
+        _, (_, _, warning) = self.state.events.get_nowait()
+        self.assertIn("không hợp lệ", warning)
+
+    def test_missing_metadata_still_posts_source_link_and_warns(self):
+        with patch.object(FakeDownloader, "extract_info", autospec=True) as extract, patch("app.send_video") as video:
+            def no_description(downloader, url, download=True):
+                downloader.processor.paths.extend(self.paths)
+                return {}
+            extract.side_effect = no_description
+            app.App._download(self.state, "https://x.com/u/status/1", Path(self.temp.name),
+                              ("123:abc", "@channel"), ORIGINAL)
+        self.assertEqual(video.call_args_list[0].args[3], "https://x.com/u/status/1")
+        self.state.events.get_nowait()
+        _, (_, _, warning) = self.state.events.get_nowait()
+        self.assertIn("Không lấy được text", warning)
 
     def test_english_only_posts_video_without_non_english_text(self):
         retry = app.PostRetry((self.paths[0],), 0, "https://x.com/u/status/1", "@channel",
@@ -304,7 +347,7 @@ class TelegramUiTests(unittest.TestCase):
             self.window.retry_post()
         self.assertEqual(thread.call_args.kwargs["args"], (retry, "456:new"))
         self.assertTrue(self.window.busy)
-        self.window.events.put(("done", ((path,), True)))
+        self.window.events.put(("done", ((path,), True, None)))
         self.window._drain()
         self.assertIsNone(self.window.post_retry)
         self.assertFalse(self.window.retry_button.winfo_manager())
@@ -375,6 +418,23 @@ class TelegramUiTests(unittest.TestCase):
         self.assertEqual(str(self.window.save_token_button["state"]), "disabled")
         self.window._finish()
         self.assertEqual(str(self.window.delete_token_button["state"]), "normal")
+
+    def test_manual_post_does_not_require_x_oauth_but_monitoring_does(self):
+        self.window.channels = save_channels(self.channel_path, [{"name": "Channel", "id": "@channel"}])
+        self.window._refresh_channels("@channel")
+        self.window.telegram_token.set("123:fake")
+        self.window.x_token.set("")
+        self.window.url.set("https://x.com/u/status/1")
+        self.window.folder.set(self.temp.name)
+        with patch("app.LikeMonitor") as monitor:
+            self.window.toggle_monitor()
+        monitor.assert_not_called()
+        self.assertIn("đăng thủ công", self.window.detail.get())
+        with patch("app.threading.Thread") as thread, patch.object(self.x_store, "save") as save_x:
+            self.window.start()
+        thread.assert_called_once()
+        save_x.assert_not_called()
+        self.assertEqual(thread.call_args.kwargs["args"][-1], "")
 
     def test_read_and_delete_failures_are_reported(self):
         self.cleanup_window()

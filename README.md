@@ -6,7 +6,7 @@
 
 Các tính năng Telegram, dịch và theo dõi được mô tả dưới đây hiện chỉ có trong mã nguồn; Release v1.0.0 chưa hỗ trợ. Build từ mã nguồn theo hướng dẫn bên dưới để sử dụng chúng.
 
-Mở **Cài đặt** để cấu hình bot, kênh và X API. Trên màn hình chính, dán link bài X, chọn kênh và chế độ nội dung rồi nhấn **Đăng lên Telegram**. Video được lưu trên máy; nhấn **Hiện tệp** để chọn tệp cuối trong Explorer. **Chỉ tải video** không cần cấu hình các dịch vụ.
+Mở **Cài đặt** để cấu hình bot và kênh. Trên màn hình chính, dán link bài X, chọn kênh và chế độ nội dung rồi nhấn **Đăng lên Telegram**. Video được lưu trên máy; nhấn **Hiện tệp** để chọn tệp cuối trong Explorer. **Chỉ tải video** không cần cấu hình các dịch vụ.
 
 Thư mục tải được chọn trong **Cài đặt** sẽ được ghi nhớ cho các lần mở sau. Nếu thư mục không còn tồn tại, hãy chọn lại thư mục.
 
@@ -18,7 +18,8 @@ Bot API giới hạn tải lên 50 MB mỗi tệp; định dạng không phải 
 
 ## X API và nội dung bài đăng
 
-- Tạo ứng dụng trong [X Developer Portal](https://developer.x.com/) và cấp quyền truy cập X API phù hợp. Lấy **OAuth 2.0 user access token** cho tài khoản của bạn theo [hướng dẫn OAuth của X](https://docs.x.com/fundamentals/authentication/oauth-2-0/authorization-code) với `tweet.read`, `users.read` và `like.read`, rồi nhập token trong **Cài đặt**. Không dùng app-only bearer token để theo dõi lượt thích. Ứng dụng không tự lấy hoặc làm mới token; khi hết hạn phải nhập token mới. Quyền endpoint, hạn mức và phí của X có thể áp dụng.
+- **Đăng thủ công không cần OAuth X.** Ứng dụng dùng text do yt-dlp lấy cùng video; text có thể bị rút gọn hoặc mất xuống dòng. Nếu không lấy được text, video vẫn được đăng kèm link nguồn và ứng dụng thông báo. Khi có token X, ứng dụng thử lấy text đầy đủ qua API; nếu API lỗi, ứng dụng vẫn đăng bằng text yt-dlp và báo giới hạn.
+- Để **theo dõi lượt thích**, tạo ứng dụng trong [X Developer Portal](https://developer.x.com/) và cấp quyền truy cập X API phù hợp. Lấy **OAuth 2.0 user access token** cho tài khoản của bạn theo [hướng dẫn OAuth của X](https://docs.x.com/fundamentals/authentication/oauth-2-0/authorization-code) với `tweet.read`, `users.read` và `like.read`, rồi nhập token trong **Cài đặt**. Không dùng app-only bearer token để theo dõi lượt thích. Ứng dụng không tự lấy hoặc làm mới token; khi hết hạn phải nhập token mới. Quyền endpoint, hạn mức và phí của X có thể áp dụng.
 - Chọn **Dịch sang tiếng Anh** để tự nhận diện ngôn ngữ và dịch trên máy bằng Argos Translate, **Giữ nguyên nội dung** để không dịch, hoặc **Chỉ giữ text tiếng Anh** để bỏ phần text được nhận diện là ngôn ngữ khác. Cả ba chế độ vẫn đăng video và link nguồn. Lựa chọn được lưu trên máy và được cố định khi bắt đầu theo dõi.
 - Dịch không cần tài khoản và không gửi text tới dịch vụ dịch. Lần đầu gặp một ngôn ngữ, ứng dụng cần kết nối mạng để tải gói Argos và tài nguyên tách câu tương ứng; các lần sau dùng dữ liệu đã cài. Nếu chưa có gói, tải lỗi hoặc nhận diện không chắc chắn, ứng dụng báo lỗi và cho thử lại hoặc đổi sang giữ nguyên nội dung. Nhận diện và chất lượng dịch không hoàn hảo, đặc biệt với text ngắn hoặc nhiều ngôn ngữ; chế độ chỉ giữ tiếng Anh có thể bỏ nhầm text.
 - Theo mặc định, gói dịch và tệp tải tạm được lưu dưới `%USERPROFILE%\.local\share\argos-translate` và `%USERPROFILE%\.local\cache\argos-translate`. Cần đủ dung lượng trên ổ chứa hồ sơ Windows ngay cả khi ứng dụng nằm trên ổ khác.
