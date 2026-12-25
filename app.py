@@ -70,7 +70,9 @@ def normalize_url(text):
             valid = re.fullmatch(r"/(?:[A-Za-z0-9._]+/)?(?:p|reels?|tv)/[A-Za-z0-9_-]+", path)
             valid = valid or re.fullmatch(r"/share/(?:p|reel)/[A-Za-z0-9_-]+", path)
         elif host in ("threads.net", "www.threads.net", "threads.com", "www.threads.com"):
-            valid = re.fullmatch(r"/(?:@[A-Za-z0-9._]+/post|t)/[A-Za-z0-9_-]+", path)
+            valid = re.fullmatch(r"/(?:@[A-Za-z0-9._]+/post|t)/[A-Za-z0-9_-]+(?:/media)?", path)
+            if valid and path.endswith("/media"):
+                path = path[:-len("/media")]
         elif host in ("youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"):
             if path == "/watch":
                 ids = parse_qs(url.query).get("v", [])
