@@ -3,6 +3,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from langdetect import LangDetectException
+from langdetect.lang_detect_exception import ErrorCode
+
 from translator import ENGLISH_ONLY, ORIGINAL, TRANSLATE, TranslationError, _translation_for, detect_language, process_post_text
 
 
@@ -31,8 +34,24 @@ class TranslatorTests(unittest.TestCase):
     def test_neutral_text_and_uncertain_language(self):
         self.assertIsNone(detect_language("😀 https://x.com/u/status/1 @user"))
         with patch("translator.detect_langs", return_value=[SimpleNamespace(lang="en", prob=0.5)]):
+            self.assertEqual(process_post_text("Mixed words", ENGLISH_ONLY), "Mixed words")
             with self.assertRaises(TranslationError):
-                process_post_text("Mixed words", ENGLISH_ONLY)
+                process_post_text("Mixed words", TRANSLATE)
+
+    def test_english_only_keeps_short_english_and_drops_other_languages(self):
+        for text in ("Hello world", "Great video!", "Thank you!"):
+            self.assertEqual(process_post_text(text, ENGLISH_ONLY), text)
+        self.assertEqual(process_post_text("Xin chào các bạn", ENGLISH_ONLY), "")
+        self.assertEqual(process_post_text("😀 https://example.com", ENGLISH_ONLY), "😀 https://example.com")
+
+    def test_english_only_skips_unrecognizable_text_but_reports_broken_profiles(self):
+        for result in ([], LangDetectException(ErrorCode.CantDetectError, "No features")):
+            with patch("translator.detect_langs", side_effect=result if isinstance(result, Exception) else None,
+                       return_value=result if isinstance(result, list) else None):
+                self.assertEqual(process_post_text("text", ENGLISH_ONLY), "")
+        with patch("translator.detect_langs", side_effect=LangDetectException(ErrorCode.NeedLoadProfileError, "Missing profiles")):
+            with self.assertRaises(TranslationError):
+                process_post_text("text", ENGLISH_ONLY)
 
     def test_translation_failure_is_explicit(self):
         with patch("translator.detect_language", return_value="vi"), patch("translator._translation_for", side_effect=TranslationError("No model")):

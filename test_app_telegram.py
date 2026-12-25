@@ -10,7 +10,7 @@ from channel_store import load_channels, save_channels
 from like_monitor import LikedPost
 from telegram_upload import TelegramError
 from token_store import TokenStoreError
-from translator import ENGLISH_ONLY, ORIGINAL, TRANSLATE, TranslationError
+from translator import ENGLISH_ONLY, ORIGINAL, TRANSLATE, TranslationError, process_post_text
 
 
 class FakeDownloader:
@@ -198,6 +198,19 @@ class DownloadTelegramTests(unittest.TestCase):
             app.App._upload(self.state, retry, "123:abc")
         self.assertEqual(video.call_args.args[3], "https://x.com/u/status/1")
 
+    def test_english_only_posts_when_language_cannot_be_identified(self):
+        from langdetect import LangDetectException
+        from langdetect.lang_detect_exception import ErrorCode
+
+        retry = app.PostRetry((self.paths[0],), 0, "https://x.com/u/status/1", "@channel",
+                              "Some text", mode=ENGLISH_ONLY)
+        with patch("app.process_post_text", side_effect=process_post_text), \
+             patch("translator.detect_langs", side_effect=LangDetectException(ErrorCode.CantDetectError, "No features")), \
+             patch("app.send_video") as video:
+            app.App._upload(self.state, retry, "123:abc")
+        self.assertEqual(video.call_args.args[3], "https://x.com/u/status/1")
+        self.assertEqual(self.state.events.get_nowait(), ("uploading", tuple(self.paths[:1])))
+        self.assertEqual(self.state.events.get_nowait(), ("done", (tuple(self.paths[:1]), True, None)))
 
 class TelegramUiTests(unittest.TestCase):
     def setUp(self):

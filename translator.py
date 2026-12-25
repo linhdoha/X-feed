@@ -1,6 +1,7 @@
 import re
 
 from langdetect import DetectorFactory, LangDetectException, detect_langs
+from langdetect.lang_detect_exception import ErrorCode
 
 
 TRANSLATE = "translate"
@@ -15,15 +16,21 @@ class TranslationError(Exception):
     pass
 
 
-def detect_language(text):
+def detect_language(text, *, best_effort=False):
     sample = re.sub(r"https?://\S+|@[A-Za-z0-9_]+", " ", text)
     if not any(char.isalpha() for char in sample):
         return None
     try:
         languages = detect_langs(sample)
-    except LangDetectException:
+    except LangDetectException as exc:
+        if best_effort and exc.code in (ErrorCode.NoTextError, ErrorCode.CantDetectError):
+            return "und"
         raise TranslationError("Không nhận diện được ngôn ngữ. Hãy chọn giữ nguyên nội dung và thử lại.") from None
-    if not languages or languages[0].prob < 0.85:
+    if not languages:
+        if best_effort:
+            return "und"
+        raise TranslationError("Không chắc chắn về ngôn ngữ. Hãy chọn giữ nguyên nội dung và thử lại.")
+    if not best_effort and languages[0].prob < 0.85:
         raise TranslationError("Không chắc chắn về ngôn ngữ. Hãy chọn giữ nguyên nội dung và thử lại.")
     return languages[0].lang
 
@@ -66,7 +73,7 @@ def process_post_text(text, mode):
         raise TranslationError("Chế độ nội dung không hợp lệ.")
     if mode == ORIGINAL or not text.strip():
         return text
-    language = detect_language(text)
+    language = detect_language(text, best_effort=mode == ENGLISH_ONLY)
     if language is None or language == "en":
         return text
     if mode == ENGLISH_ONLY:
