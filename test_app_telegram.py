@@ -1,0 +1,389 @@
+import queue
+import tempfile
+import unittest
+from pathlib import Path
+from types import MethodType, SimpleNamespace
+from unittest.mock import patch
+
+import app
+from channel_store import load_channels, save_channels
+from like_monitor import LikedPost
+from telegram_upload import TelegramError
+from token_store import TokenStoreError
+from translator import TranslationError
+
+
+class FakeDownloader:
+    paths = []
+
+    def __init__(self, options):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        pass
+
+    def add_post_processor(self, processor, when):
+        self.processor = processor
+
+    def extract_info(self, url, download=True):
+        self.processor.paths.extend(self.paths)
+        return {"description": "Nội dung bài viết"}
+
+
+class FakeTokenStore:
+    def __init__(self):
+        self.token = None
+
+    def load(self):
+        return self.token
+
+    def save(self, token):
+        self.token = token
+        return token
+
+    def delete(self):
+        self.token = None
+
+
+class DownloadTelegramTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.paths = [Path(self.temp.name) / f"{number}.mp4" for number in range(2)]
+        for path in self.paths:
+            path.write_bytes(b"video")
+        FakeDownloader.paths = self.paths
+        self.state = SimpleNamespace(events=queue.Queue())
+        self.state._upload = MethodType(app.App._upload, self.state)
+        self.downloader = patch("app.yt_dlp.YoutubeDL", FakeDownloader)
+        self.downloader.start()
+        self.addCleanup(self.downloader.stop)
+        self.translator = patch("app.translate_to_english", side_effect=lambda text, credentials: text)
+        self.translator.start()
+        self.addCleanup(self.translator.stop)
+
+    def test_disabled_does_not_post(self):
+        with patch("app.send_video") as send:
+            app.App._download(self.state, "https://x.com/u/status/1", Path(self.temp.name), None)
+        send.assert_not_called()
+        self.assertEqual(self.state.events.get_nowait(), ("done", (self.paths, False)))
+
+    def test_partial_post_failure_retains_downloads_and_reports_count(self):
+        with patch("app.send_video", side_effect=[None, TelegramError("Lỗi Telegram")]) as send:
+            app.App._download(self.state, "https://x.com/u/status/1", Path(self.temp.name), ("123:abc", "@channel"), "region:key", "Nội dung bài viết")
+        self.assertEqual(send.call_count, 2)
+        retry = app.PostRetry(tuple(self.paths), 1, "https://x.com/u/status/1", "@channel", "Nội dung bài viết", translated=True)
+        self.assertEqual(self.state.events.get_nowait(), ("uploading", tuple(self.paths)))
+        self.assertEqual(self.state.events.get_nowait(), ("telegram_error", (retry, "Lỗi Telegram")))
+        self.assertTrue(all(path.is_file() for path in self.paths))
+
+    def test_success_posts_each_video(self):
+        with patch("app.send_video") as send:
+            app.App._download(self.state, "https://x.com/u/status/1", Path(self.temp.name), ("123:abc", "@channel"), "region:key", "Nội dung bài viết")
+        self.assertEqual(send.call_count, 2)
+        self.assertEqual(self.state.events.get_nowait(), ("uploading", tuple(self.paths)))
+        self.assertEqual(self.state.events.get_nowait(), ("done", (tuple(self.paths), True)))
+
+    def test_retry_skips_confirmed_posts_and_retains_progress_on_failure(self):
+        retry = app.PostRetry(tuple(self.paths), 1, "https://x.com/u/status/1", "@original")
+        with patch("app.send_video", side_effect=TelegramError("Lỗi")) as send:
+            app.App._upload(self.state, retry, "456:new")
+        send.assert_called_once_with("456:new", "@original", self.paths[1], "")
+        self.assertEqual(self.state.events.get_nowait(), ("uploading", tuple(self.paths)))
+        self.assertEqual(self.state.events.get_nowait(), ("telegram_error", (retry, "Lỗi")))
+        with patch("app.send_video") as send:
+            app.App._upload(self.state, retry, "456:new")
+        send.assert_called_once_with("456:new", "@original", self.paths[1], "")
+        self.assertEqual(self.state.events.get_nowait(), ("uploading", tuple(self.paths)))
+        self.assertEqual(self.state.events.get_nowait(), ("done", (tuple(self.paths), True)))
+
+    def test_long_text_retry_does_not_repeat_video_or_confirmed_text(self):
+        retry = app.PostRetry(tuple(self.paths), 0, "https://x.com/u/status/1", "@channel", "😀" * 3000, translated=True)
+        with patch("app.send_video") as video, patch("app.send_text", side_effect=[None, TelegramError("Lỗi")]) as text:
+            app.App._upload(self.state, retry, "123:abc")
+        self.assertEqual(video.call_count, 1)
+        self.assertEqual(text.call_count, 2)
+        self.state.events.get_nowait()
+        kind, (pending, message) = self.state.events.get_nowait()
+        self.assertEqual(kind, "telegram_error")
+        self.assertEqual((pending.sent, pending.text_sent), (1, 1))
+        with patch("app.send_video") as video, patch("app.send_text") as text:
+            app.App._upload(self.state, pending, "123:abc")
+        self.assertEqual(video.call_count, 1)
+        self.assertEqual(video.call_args.args[2], self.paths[1])
+        self.assertEqual(text.call_count, 1)
+
+    def test_translation_failure_saves_retry_without_posting(self):
+        retry = app.PostRetry(tuple(self.paths), 0, "https://x.com/u/status/1", "@channel", "Xin chào")
+        with patch("app.translate_to_english", side_effect=TranslationError("Dịch lỗi")), patch("app.send_video") as video:
+            app.App._upload(self.state, retry, "123:abc", "region:key")
+        video.assert_not_called()
+        self.assertEqual(self.state.events.get_nowait(), ("uploading", tuple(self.paths)))
+        self.assertEqual(self.state.events.get_nowait(), ("telegram_error", (retry, "Dịch lỗi")))
+
+    def test_manual_post_gets_full_text_from_x_api(self):
+        with patch("app.XClient") as client, patch("app.send_video") as video:
+            client.return_value.post_text.return_value = "Full\ntext"
+            app.App._download(self.state, "https://x.com/u/status/1", Path(self.temp.name),
+                              ("123:abc", "@channel"), "region:key", None, "oauth-token")
+        client.return_value.post_text.assert_called_once_with("1")
+        self.assertIn("Full\ntext", video.call_args_list[0].args[3])
+
+
+class TelegramUiTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.channel_path = Path(self.temp.name) / "channels.json"
+        self.token_store = FakeTokenStore()
+        self.translator_store = FakeTokenStore()
+        self.translator_store.token = "region:key"
+        self.x_store = FakeTokenStore()
+        self.x_store.token = "oauth-token"
+        self.window = self.make_window()
+        self.addCleanup(self.cleanup_window)
+        self.window.update()
+
+    def make_window(self):
+        return app.App(channel_path=self.channel_path, token_store=self.token_store,
+                       translator_store=self.translator_store, x_token_store=self.x_store)
+
+    def cleanup_window(self):
+        for callback in self.window.tk.call("after", "info"):
+            self.window.after_cancel(callback)
+        self.window.destroy()
+
+    def test_enabling_shows_settings_and_invalid_token_blocks_download(self):
+        self.window.open_settings()
+        self.window.update()
+        self.assertTrue(self.window.telegram_fields.winfo_ismapped())
+        self.assertTrue(self.window.close_settings_button.winfo_ismapped())
+        self.assertTrue(self.window.reveal_button.winfo_ismapped())
+        self.assertLessEqual(
+            self.window.close_settings_button.winfo_rooty() + self.window.close_settings_button.winfo_height(),
+            self.window.settings.winfo_rooty() + self.window.settings.winfo_height(),
+        )
+        self.assertLessEqual(
+            self.window.reveal_button.winfo_rooty() + self.window.reveal_button.winfo_height(),
+            self.window.winfo_rooty() + self.window.winfo_height(),
+        )
+        self.window.url.set("https://x.com/u/status/1")
+        self.window.folder.set(str(Path.home()))
+        self.window.telegram_token.set("bad")
+        self.window.channels = save_channels(self.channel_path, [{"name": "Channel", "id": "@channel"}])
+        self.window._refresh_channels("@channel")
+        with patch("app.threading.Thread") as thread:
+            self.window.start()
+        thread.assert_not_called()
+        self.assertIn("Token bot Telegram", self.window.detail.get())
+
+    def test_post_failure_shows_saved_file_and_restores_controls(self):
+        self.window.busy = True
+        path = Path.home() / "example.mp4"
+        retry = app.PostRetry((path,), 0, "https://x.com/u/status/1", "@channel")
+        self.window.events.put(("telegram_error", (retry, "Lỗi Telegram")))
+        self.window._drain()
+        self.assertEqual(self.window.last_file, path)
+        self.assertIn("0/1", self.window.detail.get())
+        self.assertEqual(str(self.window.reveal_button["state"]), "normal")
+        self.assertFalse(self.window.busy)
+        self.assertTrue(self.window.retry_button.winfo_manager())
+
+    def test_retry_uses_original_channel_and_current_token_only_after_confirmation(self):
+        path = Path(self.temp.name) / "video.mp4"
+        path.write_bytes(b"video")
+        retry = app.PostRetry((path,), 0, "https://x.com/u/status/1", "@original")
+        self.window.events.put(("telegram_error", (retry, "Lỗi")))
+        self.window._drain()
+        self.window.telegram_token.set("456:new")
+        self.window.telegram_channel.set("@different")
+        with patch("app.messagebox.askyesno", return_value=False), patch("app.threading.Thread") as thread:
+            self.window.retry_post()
+        thread.assert_not_called()
+        with patch("app.messagebox.askyesno", return_value=True), patch("app.threading.Thread") as thread:
+            self.window.retry_post()
+        self.assertEqual(thread.call_args.kwargs["args"], (retry, "456:new", None))
+        self.assertTrue(self.window.busy)
+        self.window.events.put(("done", ((path,), True)))
+        self.window._drain()
+        self.assertIsNone(self.window.post_retry)
+        self.assertFalse(self.window.retry_button.winfo_manager())
+
+    def test_missing_retry_file_and_failed_download_can_be_retried(self):
+        path = Path(self.temp.name) / "missing.mp4"
+        retry = app.PostRetry((path,), 0, "https://x.com/u/status/1", "@channel")
+        self.window.events.put(("telegram_error", (retry, "Lỗi")))
+        self.window._drain()
+        self.window.telegram_token.set("123:abc")
+        with patch("app.threading.Thread") as thread:
+            self.window.retry_post()
+        thread.assert_not_called()
+        self.assertIn("Không tìm thấy tệp", self.window.detail.get())
+        self.assertEqual(self.window.post_retry, retry)
+        self.window.post_retry = None
+        self.window.events.put(("error", "Tải lỗi"))
+        self.window._drain()
+        self.assertIn("Thử đăng lại", self.window.download_button["text"])
+
+    def test_retry_channel_can_change_only_before_any_confirmed_post(self):
+        paths = (Path(self.temp.name) / "one.mp4", Path(self.temp.name) / "two.mp4")
+        for path in paths:
+            path.write_bytes(b"video")
+        self.window.channels = save_channels(self.channel_path, [{"name": "Other", "id": "@other"}])
+        self.window._refresh_channels("@other")
+        self.window.telegram_token.set("123:abc")
+        for sent, expected_channel in ((0, "@other"), (1, "@original")):
+            retry = app.PostRetry(paths, sent, "https://x.com/u/status/1", "@original")
+            self.window.post_retry = retry
+            with patch("app.messagebox.askyesno", return_value=True), patch("app.threading.Thread") as thread:
+                self.window.retry_post()
+            self.assertEqual(thread.call_args.kwargs["args"][0].channel, expected_channel)
+            self.window._finish()
+
+    def test_save_reload_replace_and_delete_token(self):
+        self.window.telegram_token.set("123:first")
+        self.window.save_bot_token()
+        self.assertEqual(self.token_store.token, "123:first")
+        self.cleanup_window()
+        self.window = self.make_window()
+        self.window.update()
+        self.assertEqual(self.window.telegram_token.get(), "123:first")
+        self.assertEqual(self.window.token_entry["show"], "*")
+        self.window.telegram_token.set("456:second")
+        self.window.save_bot_token()
+        self.assertEqual(self.token_store.token, "456:second")
+        with patch("app.messagebox.askyesno", return_value=True):
+            self.window.delete_bot_token()
+        self.assertIsNone(self.token_store.token)
+        self.assertEqual(self.window.telegram_token.get(), "")
+
+    def test_token_is_saved_when_posting_and_storage_failure_blocks_post(self):
+        self.window.channels = save_channels(self.channel_path, [{"name": "Channel", "id": "@channel"}])
+        self.window._refresh_channels("@channel")
+        self.window.telegram_token.set("123:fake")
+        self.window.url.set("https://x.com/u/status/1")
+        self.window.folder.set(self.temp.name)
+        with patch.object(self.token_store, "save", side_effect=TokenStoreError("Windows error")), patch("app.threading.Thread") as thread:
+            self.window.start()
+        thread.assert_not_called()
+        self.assertIn("Không lưu được token", self.window.status.get())
+        self.assertIsNone(self.token_store.token)
+        with patch("app.threading.Thread") as thread:
+            self.window.start()
+        thread.assert_called_once()
+        self.assertEqual(self.token_store.token, "123:fake")
+        self.assertEqual(str(self.window.save_token_button["state"]), "disabled")
+        self.window._finish()
+        self.assertEqual(str(self.window.delete_token_button["state"]), "normal")
+
+    def test_read_and_delete_failures_are_reported(self):
+        self.cleanup_window()
+        with patch.object(self.token_store, "load", side_effect=TokenStoreError("Windows read error")):
+            self.window = self.make_window()
+        self.assertIn("Không đọc", self.window.status.get())
+        self.window.telegram_token.set("123:fake")
+        with patch("app.messagebox.askyesno", return_value=True), patch.object(self.token_store, "delete", side_effect=TokenStoreError("Windows delete error")):
+            self.window.delete_bot_token()
+        self.assertIn("Không xóa", self.window.status.get())
+        self.assertEqual(self.window.telegram_token.get(), "123:fake")
+
+    def test_manage_save_reload_and_select_channel_for_download(self):
+        self.window.manage_channels()
+        dialog = self.window.channel_manager
+        form = next(child for child in dialog.winfo_children() if isinstance(child, app.tk.Frame))
+        entries = [child for child in form.winfo_children() if isinstance(child, app.tk.Entry)]
+        buttons = next(child for child in dialog.winfo_children() if isinstance(child, app.tk.Frame) and child is not form)
+        save = next(child for child in buttons.winfo_children() if child.cget("text") == "Lưu")
+        new = next(child for child in buttons.winfo_children() if child.cget("text") == "Thêm mới")
+        entries[0].insert(0, "News")
+        entries[1].insert(0, "@news")
+        save.invoke()
+        new.invoke()
+        entries[0].insert(0, "Private")
+        entries[1].insert(0, "-100123")
+        save.invoke()
+        self.assertEqual(len(load_channels(self.channel_path)), 2)
+        dialog.destroy()
+        self.cleanup_window()
+        self.window = self.make_window()
+        self.window.update()
+        self.assertEqual(len(self.window.channel_entry["values"]), 2)
+        self.window.channel_entry.current(1)
+        self.window.telegram_token.set("123:abc")
+        self.window.url.set("https://x.com/u/status/1")
+        self.window.folder.set(self.temp.name)
+        with patch("app.threading.Thread") as thread:
+            self.window.start()
+        self.assertEqual(thread.call_args.kwargs["args"][2], ("123:abc", "-100123"))
+        self.assertNotIn("123:abc", self.channel_path.read_text(encoding="utf-8"))
+
+    def test_corrupt_storage_is_reported_without_replacing_it(self):
+        self.cleanup_window()
+        self.channel_path.write_text("invalid json", encoding="utf-8")
+        self.window = self.make_window()
+        self.assertIn("Không đọc", self.window.status.get())
+        self.window.manage_channels()
+        self.assertIsNone(self.window.channel_manager)
+        self.assertEqual(self.channel_path.read_text(encoding="utf-8"), "invalid json")
+
+    def test_monitor_queues_and_retries_failed_download(self):
+        self.window.channels = save_channels(self.channel_path, [{"name": "Channel", "id": "@channel"}])
+        self.window._refresh_channels("@channel")
+        self.window.telegram_token.set("123:abc")
+        self.window.folder.set(self.temp.name)
+        post = LikedPost("123", "Original\ntext", True)
+        with patch("app.LikeMonitor") as factory, patch("app.threading.Thread") as thread:
+            self.window.toggle_monitor()
+            monitor = factory.return_value
+            self.window.events.put(("monitor_ready", monitor))
+            self.window.events.put(("monitor_post", (monitor, post)))
+            self.window._drain()
+            args = thread.call_args.kwargs["args"]
+            self.assertEqual(args[0], post.url)
+            self.assertEqual(args[2], ("123:abc", "@channel"))
+            self.assertEqual(args[4], "Original\ntext")
+            self.window.events.put(("error", "Download failed"))
+            self.window._drain()
+            self.assertFalse(self.window.monitor_running)
+            self.assertEqual(self.window.like_queue, [(post, "@channel")])
+            self.assertIn("bài đang chờ", self.window.detail.get())
+
+    def test_edit_delete_and_detect_external_changes(self):
+        channels = [{"name": "News", "id": "@news"}, {"name": "Other", "id": "@other"}]
+        save_channels(self.channel_path, channels)
+        self.window.channels = load_channels(self.channel_path)
+        self.window._refresh_channels()
+        self.window.manage_channels()
+        dialog = self.window.channel_manager
+        dialog.update()
+        items = next(child for child in dialog.winfo_children() if isinstance(child, app.tk.Listbox))
+        frames = [child for child in dialog.winfo_children() if isinstance(child, app.tk.Frame)]
+        entries = [child for child in frames[0].winfo_children() if isinstance(child, app.tk.Entry)]
+        buttons = {child.cget("text"): child for child in frames[1].winfo_children()}
+        self.assertLessEqual(
+            buttons["Đóng"].winfo_rooty() + buttons["Đóng"].winfo_height(),
+            dialog.winfo_rooty() + dialog.winfo_height(),
+        )
+        items.selection_set(0)
+        items.event_generate("<<ListboxSelect>>")
+        dialog.update()
+        entries[0].delete(0, app.tk.END)
+        entries[0].insert(0, "Renamed")
+        buttons["Lưu"].invoke()
+        self.assertEqual(load_channels(self.channel_path)[0]["name"], "Renamed")
+        with patch("app.messagebox.askyesno", return_value=True):
+            buttons["Xóa"].invoke()
+        self.assertEqual(load_channels(self.channel_path), [channels[1]])
+        save_channels(self.channel_path, [{"name": "External", "id": "@external"}])
+        entries[0].insert(0, "New")
+        entries[1].insert(0, "@new")
+        buttons["Lưu"].invoke()
+        self.assertEqual(load_channels(self.channel_path), [{"name": "External", "id": "@external"}])
+        self.assertEqual(self.window.channels, [channels[1]])
+
+
+if __name__ == "__main__":
+    unittest.main()

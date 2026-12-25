@@ -1,0 +1,113 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from telegram_upload import MAX_UPLOAD_BYTES, TelegramError, send_video, split_post_text, validate_telegram_settings
+
+
+class FakeResponse:
+    status = 200
+    body = b'{"ok":true,"result":{}}'
+
+    def read(self, size):
+        return self.body
+
+
+class FakeConnection:
+    def __init__(self, host, timeout):
+        self.host = host
+        self.headers = {}
+        self.data = b""
+        self.response = FakeResponse()
+        self.closed = False
+
+    def putrequest(self, method, path):
+        self.method, self.path = method, path
+
+    def putheader(self, name, value):
+        self.headers[name] = value
+
+    def endheaders(self):
+        pass
+
+    def send(self, data):
+        self.data += data
+
+    def getresponse(self):
+        return self.response
+
+    def close(self):
+        self.closed = True
+
+
+class TelegramUploadTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path = Path(self.temp.name) / "clip.mp4"
+        self.path.write_bytes(b"video data")
+        self.connection = FakeConnection("api.telegram.org", 60)
+        patcher = patch("telegram_upload.http.client.HTTPSConnection", return_value=self.connection)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_validate_settings(self):
+        self.assertEqual(validate_telegram_settings(" 123:abc_DEF-123 ", " @channel "), ("123:abc_DEF-123", "@channel"))
+        for token, channel in [("bad", "@channel"), ("123:abc", "https://t.me/channel"), ("123:abc", "@channel\nx")]:
+            with self.subTest(token=token, channel=channel), self.assertRaises(ValueError):
+                validate_telegram_settings(token, channel)
+
+    def test_text_splitting_preserves_emoji_and_respects_limits(self):
+        text = "😀" * 3000 + "\nend"
+        url = "https://x.com/u/status/1"
+        caption, rest = split_post_text(text, url)
+        self.assertEqual(caption + "".join(rest), text + "\n\n" + url)
+        self.assertLessEqual(len(caption.encode("utf-16-le")) // 2, 1024)
+        self.assertTrue(all(len(part.encode("utf-16-le")) // 2 <= 4096 for part in rest))
+
+    def test_uploads_video_as_multipart_with_source_caption(self):
+        send_video("123:abc", "-100123", self.path, "https://x.com/u/status/1")
+        self.assertEqual(self.connection.host, "api.telegram.org")
+        self.assertEqual(self.connection.path, "/bot123:abc/sendVideo")
+        self.assertEqual(int(self.connection.headers["Content-Length"]), len(self.connection.data))
+        self.assertIn(b'name="chat_id"\r\n\r\n-100123', self.connection.data)
+        self.assertIn(b'https://x.com/u/status/1', self.connection.data)
+        self.assertIn(b'name="video"; filename="video.mp4"', self.connection.data)
+        self.assertIn(b"video data", self.connection.data)
+        self.assertTrue(self.connection.closed)
+
+    def test_non_mp4_is_sent_as_document(self):
+        path = self.path.with_suffix(".webm")
+        path.write_bytes(b"video data")
+        send_video("123:abc", "@channel", path, "https://x.com/u/status/1")
+        self.assertEqual(self.connection.path, "/bot123:abc/sendDocument")
+        self.assertIn(b'name="document"; filename="video.webm"', self.connection.data)
+
+    def test_rejects_oversize_before_connecting(self):
+        with self.path.open("wb") as file:
+            file.truncate(MAX_UPLOAD_BYTES + 1)
+        with patch("telegram_upload.http.client.HTTPSConnection") as factory:
+            with self.assertRaisesRegex(TelegramError, "50 MB"):
+                send_video("123:abc", "@channel", self.path, "https://x.com/u/status/1")
+            factory.assert_not_called()
+
+    def test_api_errors_redact_token(self):
+        self.connection.response.status = 401
+        self.connection.response.body = json.dumps({"ok": False, "description": "bad 123:abc"}).encode()
+        with self.assertRaises(TelegramError) as error:
+            send_video("123:abc", "@channel", self.path, "https://x.com/u/status/1")
+        self.assertNotIn("123:abc", str(error.exception))
+        self.assertTrue(self.connection.closed)
+
+    def test_network_failure_does_not_expose_token_or_claim_failure(self):
+        self.connection.send = lambda data: (_ for _ in ()).throw(OSError("secret 123:abc"))
+        with self.assertRaises(TelegramError) as error:
+            send_video("123:abc", "@channel", self.path, "https://x.com/u/status/1")
+        self.assertNotIn("123:abc", str(error.exception))
+        self.assertIn("có thể đã được đăng", str(error.exception))
+
+
+if __name__ == "__main__":
+    unittest.main()

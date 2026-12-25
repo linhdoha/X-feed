@@ -4,12 +4,19 @@ import re
 import subprocess
 import threading
 import tkinter as tk
+from dataclasses import dataclass, replace
 from pathlib import Path
-from tkinter import filedialog, ttk
+from tkinter import filedialog, messagebox, ttk
 from urllib.parse import urlsplit, urlunsplit
 
 import yt_dlp
 from yt_dlp.postprocessor.common import PostProcessor
+
+from channel_store import default_path, load_channels, save_channels
+from like_monitor import LikeMonitor, XClient, validate_x_token
+from telegram_upload import TelegramError, send_text, send_video, split_post_text, validate_telegram_settings, validate_telegram_token
+from token_store import TokenStore, TokenStoreError
+from translator import TranslationError, translate_to_english, validate_translator_credentials
 
 
 BG = "#f4f6f9"
@@ -17,6 +24,17 @@ WHITE = "#ffffff"
 INK = "#172338"
 MUTED = "#54657b"
 BLUE = "#1557c0"
+
+
+@dataclass(frozen=True)
+class PostRetry:
+    paths: tuple
+    sent: int
+    url: str
+    channel: str
+    text: str = ""
+    text_sent: int = 0
+    translated: bool = False
 
 
 def normalize_url(text):
@@ -61,21 +79,95 @@ class RecordFile(PostProcessor):
 
 
 class App(tk.Tk):
-    def __init__(self):
+    def __init__(self, channel_path=None, token_store=None, translator_store=None, x_token_store=None):
         super().__init__()
         self.title("X Video Downloader")
         self.configure(bg=BG)
-        self.geometry("680x610")
-        self.minsize(610, 570)
+        self.geometry("680x640")
+        self.minsize(610, 620)
         self.events = queue.Queue()
         self.busy = False
+        self.download_only = False
         self.last_file = None
+        self.post_retry = None
+        self.monitor = None
+        self.monitor_running = False
+        self.monitor_ready = False
+        self.monitor_failure = None
+        self.monitor_settings = None
+        self.like_queue = []
+        self.active_like = None
         self.url = tk.StringVar()
         self.folder = tk.StringVar(value=str(Path.home() / "Downloads"))
-        self.status = tk.StringVar(value="Sẵn sàng tải video công khai.")
-        self.detail = tk.StringVar(value="Video sẽ được lưu vào thư mục bên dưới.")
+        self.status = tk.StringVar(value="Sẵn sàng đăng video.")
+        self.detail = tk.StringVar(value="Dán link bài viết X để bắt đầu.")
         self.progress_value = tk.DoubleVar(value=0)
+        self.telegram_token = tk.StringVar()
+        self.telegram_channel = tk.StringVar()
+        self.x_token = tk.StringVar()
+        self.x_token_store = x_token_store if x_token_store is not None else TokenStore(
+            "X Video Downloader/X OAuth", validate_x_token,
+        )
+        self.saved_x_token = None
+        self.x_token_load_error = None
+        try:
+            self.saved_x_token = self.x_token_store.load()
+            if self.saved_x_token:
+                self.x_token.set(self.saved_x_token)
+        except TokenStoreError as exc:
+            self.x_token_load_error = str(exc)
+        self.translator_region = tk.StringVar()
+        self.translator_key = tk.StringVar()
+        self.translator_store = translator_store if translator_store is not None else TokenStore(
+            "X Video Downloader/Azure Translator", validate_translator_credentials,
+        )
+        self.saved_translator = None
+        self.translator_load_error = None
+        try:
+            self.saved_translator = self.translator_store.load()
+            if self.saved_translator:
+                region, key = self.saved_translator.split(":", 1)
+                self.translator_region.set(region)
+                self.translator_key.set(key)
+        except TokenStoreError as exc:
+            self.translator_load_error = str(exc)
+        self.token_store = token_store if token_store is not None else TokenStore()
+        self.saved_token = None
+        self.token_load_error = None
+        try:
+            self.saved_token = self.token_store.load()
+            if self.saved_token is not None:
+                self.telegram_token.set(self.saved_token)
+        except TokenStoreError as exc:
+            self.token_load_error = str(exc)
+        self.channel_manager = None
+        self.channel_path = channel_path
+        self.channels = []
+        self.channel_load_error = None
+        try:
+            if self.channel_path is None:
+                self.channel_path = default_path()
+            self.channels = load_channels(self.channel_path)
+        except (OSError, ValueError) as exc:
+            self.channel_load_error = str(exc)
         self._build()
+        self.protocol("WM_DELETE_WINDOW", self.close)
+        self._refresh_channels()
+        if self.channel_load_error:
+            self.status.set("Không đọc được danh sách kênh Telegram.")
+            self.detail.set(f"Kiểm tra tệp {self.channel_path}: {self.channel_load_error}")
+        if self.token_load_error:
+            if self.channel_load_error:
+                self.detail.set(self.detail.get() + " " + self.token_load_error)
+            else:
+                self.status.set("Không đọc được token Telegram.")
+                self.detail.set(self.token_load_error)
+        if self.translator_load_error:
+            self.status.set("Không đọc được cấu hình dịch.")
+            self.detail.set(self.translator_load_error)
+        if self.x_token_load_error:
+            self.status.set("Không đọc được token X.")
+            self.detail.set(self.x_token_load_error)
         self.after(100, self._drain)
 
     def _build(self):
@@ -84,15 +176,17 @@ class App(tk.Tk):
         style.theme_use("clam")
         style.configure("Download.Horizontal.TProgressbar", troughcolor="#e2e8f0", background=BLUE, bordercolor="#e2e8f0", lightcolor=BLUE, darkcolor=BLUE, thickness=7)
 
-        shell = tk.Frame(self, bg=BG, padx=36, pady=26)
+        shell = tk.Frame(self, bg=BG, padx=36, pady=18)
         shell.pack(fill="both", expand=True)
         header = tk.Frame(shell, bg=BG)
         header.pack(fill="x")
         tk.Label(header, text="X", font=("Segoe UI", 17, "bold"), fg=WHITE, bg=INK, width=3, height=1).pack(side="left")
         tk.Label(header, text="VIDEO DOWNLOADER", font=("Segoe UI", 10, "bold"), fg=INK, bg=BG).pack(side="left", padx=12)
+        self.settings_button = tk.Button(header, text="Cài đặt", command=self.open_settings, bg=BG, fg=BLUE, relief="flat", cursor="hand2")
+        self.settings_button.pack(side="right")
 
-        tk.Label(shell, text="Lưu video từ X.", font=("Segoe UI", 25, "bold"), fg=INK, bg=BG, anchor="w").pack(fill="x", pady=(25, 2))
-        tk.Label(shell, text="Dán link bài viết và tải về máy chỉ với một lần nhấn.", fg=MUTED, bg=BG, anchor="w").pack(fill="x", pady=(0, 20))
+        tk.Label(shell, text="Đăng video từ X.", font=("Segoe UI", 25, "bold"), fg=INK, bg=BG, anchor="w").pack(fill="x", pady=(16, 2))
+        tk.Label(shell, text="Dán link, chọn kênh và đăng cùng nội dung bài viết.", fg=MUTED, bg=BG, anchor="w").pack(fill="x", pady=(0, 12))
 
         tk.Label(shell, text="Link bài viết", font=("Segoe UI", 10, "bold"), fg=INK, bg=BG, anchor="w").pack(fill="x", pady=(0, 6))
         row = tk.Frame(shell, bg=BG)
@@ -102,20 +196,89 @@ class App(tk.Tk):
         tk.Button(row, text="Dán link", command=self.paste, bg=WHITE, fg=INK, activebackground="#e7edf5", relief="solid", bd=1, padx=14, pady=7, cursor="hand2").pack(side="left", padx=(8, 0))
         self.entry.bind("<Return>", lambda event: self.start())
 
-        folder_row = tk.Frame(shell, bg=BG)
-        folder_row.pack(fill="x", pady=(19, 0))
-        tk.Label(folder_row, text="Lưu vào", font=("Segoe UI", 10, "bold"), fg=INK, bg=BG).pack(side="left")
+        tk.Label(shell, text="Kênh Telegram", font=("Segoe UI", 10, "bold"), fg=INK, bg=BG, anchor="w").pack(fill="x", pady=(12, 6))
+        self.channel_entry = ttk.Combobox(shell, textvariable=self.telegram_channel, state="readonly")
+        self.channel_entry.pack(fill="x", ipady=5, pady=(0, 13))
+
+        self.settings = tk.Toplevel(self)
+        self.settings.title("Cài đặt")
+        self.settings.geometry("620x650")
+        self.settings.configure(bg=BG, padx=24, pady=20)
+        self.settings.protocol("WM_DELETE_WINDOW", self.settings.withdraw)
+        self.settings.withdraw()
+        tk.Label(self.settings, text="Cài đặt", font=("Segoe UI", 15, "bold"), bg=BG, fg=INK, anchor="w").pack(fill="x", pady=(0, 12))
+        self.telegram_fields = tk.Frame(self.settings, bg=BG)
+        self.telegram_fields.pack(fill="x")
+        tk.Label(self.telegram_fields, text="Token bot", bg=BG, fg=INK, anchor="w").grid(row=0, column=0, sticky="w", pady=4)
+        self.token_entry = tk.Entry(self.telegram_fields, textvariable=self.telegram_token, show="*", relief="solid", bd=1)
+        self.token_entry.grid(row=0, column=1, sticky="ew", padx=(12, 0), pady=4, ipady=4)
+        token_actions = tk.Frame(self.telegram_fields, bg=BG)
+        token_actions.grid(row=0, column=2, padx=(8, 0))
+        self.save_token_button = tk.Button(token_actions, text="Lưu", command=self.save_bot_token, bg=WHITE, fg=INK, relief="solid", bd=1, padx=6)
+        self.save_token_button.pack(side="left")
+        self.delete_token_button = tk.Button(token_actions, text="Xóa", command=self.delete_bot_token, bg=WHITE, fg=INK, relief="solid", bd=1, padx=6)
+        self.delete_token_button.pack(side="left", padx=(4, 0))
+        tk.Label(self.telegram_fields, text="Kênh Telegram", bg=BG, fg=INK, anchor="w").grid(row=1, column=0, sticky="w", pady=4)
+        self.manage_button = tk.Button(self.telegram_fields, text="Quản lý kênh", command=self.manage_channels, bg=WHITE, fg=INK, relief="solid", bd=1, padx=8)
+        self.manage_button.grid(row=1, column=1, sticky="w", padx=(12, 0), pady=4)
+        self.telegram_fields.columnconfigure(1, weight=1)
+        tk.Label(self.telegram_fields, text="Token được lưu trong Windows Credential Manager.", bg=BG, fg=MUTED, anchor="w").grid(row=2, column=0, columnspan=3, sticky="w", pady=(2, 8))
+
+        translate = tk.Frame(self.settings, bg=BG)
+        translate.pack(fill="x", pady=(8, 0))
+        tk.Label(translate, text="Dịch sang tiếng Anh · Azure Translator", font=("Segoe UI", 10, "bold"), bg=BG, fg=INK).grid(row=0, column=0, columnspan=3, sticky="w")
+        tk.Label(translate, text="Vùng Azure", bg=BG, fg=INK).grid(row=1, column=0, sticky="w", pady=4)
+        self.region_entry = tk.Entry(translate, textvariable=self.translator_region)
+        self.region_entry.grid(row=1, column=1, sticky="ew", padx=(12, 0), pady=4)
+        tk.Label(translate, text="Khóa dịch", bg=BG, fg=INK).grid(row=2, column=0, sticky="w", pady=4)
+        self.translator_entry = tk.Entry(translate, textvariable=self.translator_key, show="*")
+        self.translator_entry.grid(row=2, column=1, sticky="ew", padx=(12, 0), pady=4)
+        self.save_translator_button = tk.Button(translate, text="Lưu", command=self.save_translator, padx=6)
+        self.save_translator_button.grid(row=2, column=2, padx=(8, 0))
+        self.delete_translator_button = tk.Button(translate, text="Xóa", command=self.delete_translator, padx=6)
+        self.delete_translator_button.grid(row=2, column=3, padx=(4, 0))
+        translate.columnconfigure(1, weight=1)
+        tk.Label(translate, text="Nội dung gửi tới Microsoft để nhận diện và dịch; dịch vụ có thể tính phí.", bg=BG, fg=MUTED, anchor="w", wraplength=530, justify="left").grid(row=3, column=0, columnspan=3, sticky="w", pady=(2, 0))
+
+        x_settings = tk.Frame(self.settings, bg=BG)
+        x_settings.pack(fill="x", pady=(12, 0))
+        tk.Label(x_settings, text="Nội dung và lượt thích X", font=("Segoe UI", 10, "bold"), bg=BG, fg=INK).grid(row=0, column=0, columnspan=4, sticky="w")
+        tk.Label(x_settings, text="OAuth user token", bg=BG, fg=INK).grid(row=1, column=0, sticky="w", pady=4)
+        self.x_token_entry = tk.Entry(x_settings, textvariable=self.x_token, show="*")
+        self.x_token_entry.grid(row=1, column=1, sticky="ew", padx=(12, 0), pady=4)
+        self.save_x_token_button = tk.Button(x_settings, text="Lưu", command=self.save_x_token, padx=6)
+        self.save_x_token_button.grid(row=1, column=2, padx=(8, 0))
+        self.delete_x_token_button = tk.Button(x_settings, text="Xóa", command=self.delete_x_token, padx=6)
+        self.delete_x_token_button.grid(row=1, column=3, padx=(4, 0))
+        x_settings.columnconfigure(1, weight=1)
+        tk.Label(x_settings, text="Cần X API: tweet.read để lấy text; thêm like.read, users.read để theo dõi. Token có thể hết hạn.", bg=BG, fg=MUTED, anchor="w", wraplength=530, justify="left").grid(row=2, column=0, columnspan=4, sticky="w")
+
+        folder_row = tk.Frame(self.settings, bg=BG)
+        folder_row.pack(fill="x", pady=(12, 0))
+        tk.Label(folder_row, text="Thư mục lưu video", font=("Segoe UI", 10, "bold"), fg=INK, bg=BG).pack(side="left")
         self.folder_button = tk.Button(folder_row, text="Đổi thư mục", command=self.choose_folder, bg=BG, fg=BLUE, activebackground=BG, relief="flat", cursor="hand2")
         self.folder_button.pack(side="right")
-        tk.Label(shell, textvariable=self.folder, fg=MUTED, bg=BG, anchor="w").pack(fill="x", pady=(0, 13))
+        tk.Label(self.settings, textvariable=self.folder, fg=MUTED, bg=BG, anchor="w", wraplength=480).pack(fill="x")
+        tk.Label(self.settings, textvariable=self.status, fg=MUTED, bg=BG, anchor="w", wraplength=480).pack(fill="x", pady=(8, 0))
+        self.close_settings_button = tk.Button(self.settings, text="Đóng", command=self.settings.withdraw, padx=12)
+        self.close_settings_button.pack(anchor="e", pady=(15, 0))
 
-        self.download_button = tk.Button(shell, text="Tải video xuống  ↓", command=self.start, bg=BLUE, fg=WHITE, activebackground="#10489f", activeforeground=WHITE, disabledforeground="#c5d5ea", relief="flat", font=("Segoe UI", 11, "bold"), pady=10, cursor="hand2")
+        self.download_button = tk.Button(shell, text="Đăng lên Telegram", command=self.start, bg=BLUE, fg=WHITE, activebackground="#10489f", activeforeground=WHITE, disabledforeground="#c5d5ea", relief="flat", font=("Segoe UI", 11, "bold"), pady=10, cursor="hand2")
         self.download_button.pack(fill="x")
+        actions = tk.Frame(shell, bg=BG)
+        actions.pack(fill="x", pady=(4, 0))
+        self.download_only_button = tk.Button(actions, text="Chỉ tải video", command=lambda: self.start(download_only=True), bg=BG, fg=BLUE, relief="flat", cursor="hand2")
+        self.download_only_button.pack(side="right")
+        self.monitor_button = tk.Button(actions, text="Bắt đầu theo dõi lượt thích", command=self.toggle_monitor, bg=BG, fg=BLUE, relief="flat", cursor="hand2")
+        self.monitor_button.pack(side="left")
 
         section = tk.Frame(shell, bg=WHITE, padx=16, pady=12)
-        section.pack(fill="x", pady=(20, 0))
-        self.status_label = tk.Label(section, textvariable=self.status, font=("Segoe UI", 10, "bold"), fg=INK, bg=WHITE, anchor="w")
-        self.status_label.pack(fill="x")
+        section.pack(fill="x", pady=(12, 0))
+        status_row = tk.Frame(section, bg=WHITE)
+        status_row.pack(fill="x")
+        self.retry_button = tk.Button(status_row, text="Thử đăng lại", command=self.retry_post, bg=WHITE, fg=BLUE, relief="flat", cursor="hand2")
+        self.status_label = tk.Label(status_row, textvariable=self.status, font=("Segoe UI", 10, "bold"), fg=INK, bg=WHITE, anchor="w")
+        self.status_label.pack(side="left", fill="x", expand=True)
         tk.Label(section, textvariable=self.detail, fg=MUTED, bg=WHITE, anchor="w", justify="left", wraplength=560).pack(fill="x", pady=(3, 8))
         ttk.Progressbar(section, variable=self.progress_value, maximum=100, style="Download.Horizontal.TProgressbar").pack(fill="x")
 
@@ -126,6 +289,297 @@ class App(tk.Tk):
         self.reveal_button = tk.Button(footer, text="Hiện tệp ↗", command=self.reveal_file, state="disabled", bg=BG, fg=BLUE, relief="flat", cursor="hand2")
         self.reveal_button.pack(side="right")
         self.entry.focus_set()
+
+    def open_settings(self):
+        self.settings.deiconify()
+        self.settings.lift()
+
+    def close(self):
+        if (self.busy or self.post_retry is not None or self.like_queue) and not messagebox.askyesno(
+            "Thoát ứng dụng?",
+            "Tiến trình hiện tại và các bài chưa đăng chỉ được giữ khi ứng dụng còn mở. Vẫn thoát?",
+            parent=self,
+        ):
+            return
+        self._stop_monitor()
+        self.destroy()
+
+    def _save_token_if_changed(self, token):
+        if token != self.saved_token:
+            self.saved_token = self.token_store.save(token)
+
+    def _translator_credentials(self):
+        return validate_translator_credentials(f"{self.translator_region.get().strip()}:{self.translator_key.get().strip()}")
+
+    def save_translator(self):
+        try:
+            value = self._translator_credentials()
+            self.saved_translator = self.translator_store.save(value)
+        except (ValueError, TokenStoreError) as exc:
+            self.status.set("Không lưu được cấu hình dịch.")
+            self.detail.set(str(exc))
+            return
+        self.status.set("Đã lưu cấu hình Azure Translator.")
+        self.detail.set("Khóa và vùng được lưu trong Windows Credential Manager.")
+
+    def delete_translator(self):
+        if not messagebox.askyesno("Xóa cấu hình dịch?", "Xóa khóa Azure đã lưu trên máy?", parent=self.settings):
+            return
+        try:
+            self.translator_store.delete()
+        except TokenStoreError as exc:
+            self.status.set("Không xóa được cấu hình dịch.")
+            self.detail.set(str(exc))
+            return
+        self.saved_translator = None
+        self.translator_region.set("")
+        self.translator_key.set("")
+        self.status.set("Đã xóa cấu hình dịch.")
+
+    def save_x_token(self):
+        try:
+            self.saved_x_token = self.x_token_store.save(validate_x_token(self.x_token.get()))
+        except (ValueError, TokenStoreError) as exc:
+            self.status.set("Không lưu được token X.")
+            self.detail.set(str(exc))
+            return
+        self.status.set("Đã lưu token X.")
+        self.detail.set("Token được lưu trong Windows Credential Manager.")
+
+    def delete_x_token(self):
+        if self.monitor is not None:
+            self.status.set("Hãy dừng theo dõi trước khi xóa token X.")
+            return
+        if not messagebox.askyesno("Xóa token X?", "Xóa token X đã lưu trên máy?", parent=self.settings):
+            return
+        try:
+            self.x_token_store.delete()
+        except TokenStoreError as exc:
+            self.status.set("Không xóa được token X.")
+            self.detail.set(str(exc))
+            return
+        self.saved_x_token = None
+        self.x_token.set("")
+        self.status.set("Đã xóa token X.")
+
+    def toggle_monitor(self):
+        if self.monitor_running:
+            self._stop_monitor()
+            self.status.set("Đã dừng theo dõi lượt thích.")
+            self.detail.set("Các bài đang chờ chỉ được giữ khi ứng dụng còn mở.")
+            return
+        if self.monitor is not None:
+            self.status.set("Đang dừng theo dõi; vui lòng đợi.")
+            return
+        if self.busy or self.post_retry is not None:
+            self.status.set("Hãy hoàn tất hoặc xử lý lần đăng hiện tại trước.")
+            return
+        try:
+            index = self.channel_entry.current()
+            if not 0 <= index < len(self.channels):
+                raise ValueError("Hãy chọn kênh Telegram trước khi theo dõi.")
+            telegram = validate_telegram_settings(self.telegram_token.get(), self.channels[index]["id"])
+            translator = self._translator_credentials()
+            x_token = validate_x_token(self.x_token.get())
+            folder = Path(self.folder.get())
+            if not folder.is_dir():
+                raise ValueError("Thư mục lưu không tồn tại. Hãy chọn lại thư mục.")
+            self._save_token_if_changed(telegram[0])
+            if translator != self.saved_translator:
+                self.saved_translator = self.translator_store.save(translator)
+            if x_token != self.saved_x_token:
+                self.saved_x_token = self.x_token_store.save(x_token)
+        except (ValueError, TokenStoreError) as exc:
+            self.status.set("Chưa thể theo dõi lượt thích.")
+            self.detail.set(str(exc))
+            return
+        self.monitor_settings = telegram[1]
+        self.monitor = LikeMonitor(x_token, self.events)
+        self.monitor_running = True
+        self.monitor_ready = False
+        self.monitor_failure = None
+        self.monitor_button.config(text="Dừng theo dõi lượt thích")
+        self.status.set("Đang kết nối API X…")
+        self.detail.set(f"Bài mới có video sẽ được đăng tới {telegram[1]}.")
+        self.monitor.start()
+
+    def _stop_monitor(self):
+        self.monitor_running = False
+        self.monitor_ready = False
+        if self.monitor is not None:
+            self.monitor.stop()
+        self.monitor_button.config(text="Bắt đầu theo dõi lượt thích")
+
+    def _start_queued_like(self):
+        if not self.monitor_running or not self.monitor_ready or self.busy or self.post_retry is not None or not self.like_queue:
+            return
+        post, channel = self.like_queue[0]
+        try:
+            folder = Path(self.folder.get())
+            telegram = validate_telegram_settings(self.telegram_token.get(), channel)
+            translator = self._translator_credentials()
+            if not folder.is_dir():
+                raise ValueError("Thư mục lưu không tồn tại. Hãy chọn lại thư mục.")
+        except ValueError as exc:
+            self._stop_monitor()
+            self.status.set("Đã dừng theo dõi; chưa thể xử lý bài đang chờ.")
+            self.detail.set(str(exc))
+            return
+        self.active_like = self.like_queue.pop(0)
+        self.download_only = False
+        self.last_file = None
+        self.reveal_button.config(state="disabled")
+        self._begin()
+        self.status.set("Đang xử lý bài X đã thích…")
+        self.detail.set(f"Đang tải {post.url} và đăng tới {telegram[1]}.")
+        self.progress_value.set(0)
+        threading.Thread(target=self._download, args=(post.url, folder, telegram, translator, post.text), daemon=True).start()
+
+    def save_bot_token(self):
+        try:
+            token = validate_telegram_token(self.telegram_token.get())
+            self._save_token_if_changed(token)
+        except (ValueError, TokenStoreError) as exc:
+            self.status.set("Không lưu được token.")
+            self.detail.set(str(exc))
+            return
+        self.status.set("Đã lưu token bot.")
+        self.detail.set("Token được lưu trong Windows Credential Manager cho tài khoản Windows này.")
+
+    def delete_bot_token(self):
+        if not messagebox.askyesno("Xóa token", "Xóa token bot đã lưu trên máy?", parent=self):
+            return
+        try:
+            self.token_store.delete()
+        except TokenStoreError as exc:
+            self.status.set("Không xóa được token.")
+            self.detail.set(str(exc))
+            return
+        self.saved_token = None
+        self.telegram_token.set("")
+        self.status.set("Đã xóa token bot.")
+        self.detail.set("Nhập token mới nếu muốn đăng lên Telegram.")
+
+    def _refresh_channels(self, selected_id=None):
+        if selected_id is None:
+            index = self.channel_entry.current()
+            if 0 <= index < len(self.channels):
+                selected_id = self.channels[index]["id"]
+        self.channel_entry["values"] = [f'{channel["name"]} ({channel["id"]})' for channel in self.channels]
+        self.telegram_channel.set("")
+        for index, channel in enumerate(self.channels):
+            if channel["id"] == selected_id:
+                self.channel_entry.current(index)
+                break
+        else:
+            if self.channels:
+                self.channel_entry.current(0)
+
+    def manage_channels(self):
+        if self.channel_load_error:
+            self.status.set("Không thể quản lý kênh.")
+            self.detail.set(f"Kiểm tra tệp {self.channel_path}: {self.channel_load_error}")
+            return
+        if self.channel_manager is not None and self.channel_manager.winfo_exists():
+            self.channel_manager.lift()
+            return
+        dialog = tk.Toplevel(self)
+        self.channel_manager = dialog
+        dialog.title("Quản lý kênh Telegram")
+        dialog.configure(bg=BG, padx=20, pady=18)
+        dialog.geometry("550x420")
+        dialog.minsize(480, 390)
+        tk.Label(dialog, text="Kênh đã lưu", bg=BG, fg=INK, font=("Segoe UI", 11, "bold"), anchor="w").pack(fill="x")
+        items = tk.Listbox(dialog, height=5, exportselection=False, font=("Segoe UI", 10))
+        items.pack(fill="both", expand=True, pady=(6, 12))
+        form = tk.Frame(dialog, bg=BG)
+        form.pack(fill="x")
+        name = tk.StringVar()
+        channel_id = tk.StringVar()
+        feedback = tk.StringVar(value="Chọn kênh để sửa hoặc thêm kênh mới.")
+        tk.Label(form, text="Tên gợi nhớ", bg=BG, fg=INK).grid(row=0, column=0, sticky="w", pady=4)
+        name_entry = tk.Entry(form, textvariable=name)
+        name_entry.grid(row=0, column=1, sticky="ew", padx=(12, 0), pady=4)
+        tk.Label(form, text="Username / ID", bg=BG, fg=INK).grid(row=1, column=0, sticky="w", pady=4)
+        tk.Entry(form, textvariable=channel_id).grid(row=1, column=1, sticky="ew", padx=(12, 0), pady=4)
+        form.columnconfigure(1, weight=1)
+        tk.Label(dialog, textvariable=feedback, bg=BG, fg=MUTED, anchor="w", wraplength=500, justify="left").pack(fill="x", pady=(5, 6))
+        buttons = tk.Frame(dialog, bg=BG)
+        buttons.pack(fill="x")
+
+        def populate(selected=None):
+            items.delete(0, tk.END)
+            for channel in self.channels:
+                items.insert(tk.END, f'{channel["name"]} ({channel["id"]})')
+            if selected is not None and selected < len(self.channels):
+                items.selection_set(selected)
+                items.see(selected)
+
+        def selected(event=None):
+            selection = items.curselection()
+            if selection:
+                channel = self.channels[selection[0]]
+                name.set(channel["name"])
+                channel_id.set(channel["id"])
+                feedback.set("Sửa thông tin rồi nhấn Lưu, hoặc chọn Thêm mới.")
+
+        def clear():
+            items.selection_clear(0, tk.END)
+            name.set("")
+            channel_id.set("")
+            feedback.set("Nhập tên gợi nhớ và @tên_kênh hoặc ID kênh.")
+            name_entry.focus_set()
+
+        def persist(updated, selected_id):
+            try:
+                if load_channels(self.channel_path) != self.channels:
+                    raise ValueError("Danh sách đã thay đổi ở cửa sổ khác. Hãy mở lại ứng dụng.")
+                saved = save_channels(self.channel_path, updated)
+            except (OSError, ValueError) as exc:
+                feedback.set(f"Không lưu được: {exc}")
+                return False
+            self.channels = saved
+            self._refresh_channels(selected_id)
+            return True
+
+        def save():
+            selection = items.curselection()
+            updated = list(self.channels)
+            entry = {"name": name.get(), "id": channel_id.get()}
+            if selection:
+                updated[selection[0]] = entry
+            else:
+                updated.append(entry)
+            if persist(updated, channel_id.get().strip()):
+                index = selection[0] if selection else len(self.channels) - 1
+                populate(index)
+                selected()
+                feedback.set("Đã lưu kênh trên máy.")
+
+        def remove():
+            selection = items.curselection()
+            if not selection:
+                feedback.set("Hãy chọn kênh cần xóa.")
+                return
+            index = selection[0]
+            channel = self.channels[index]
+            if not messagebox.askyesno("Xóa kênh", f'Xóa "{channel["name"]}" khỏi danh sách?', parent=dialog):
+                return
+            updated = self.channels[:index] + self.channels[index + 1:]
+            current_index = self.channel_entry.current()
+            current_id = self.channels[current_index]["id"] if current_index >= 0 else None
+            if persist(updated, current_id if current_id != channel["id"] else ""):
+                populate()
+                clear()
+                feedback.set("Đã xóa kênh khỏi danh sách.")
+
+        tk.Button(buttons, text="Thêm mới", command=clear, padx=10).pack(side="left")
+        tk.Button(buttons, text="Lưu", command=save, padx=14).pack(side="left", padx=8)
+        tk.Button(buttons, text="Xóa", command=remove, padx=10).pack(side="left")
+        tk.Button(buttons, text="Đóng", command=dialog.destroy, padx=10).pack(side="right")
+        items.bind("<<ListboxSelect>>", selected)
+        populate()
+        name_entry.focus_set()
 
     def paste(self):
         try:
@@ -158,7 +612,7 @@ class App(tk.Tk):
             self.status.set("Không mở được tệp trong Explorer.")
             self.detail.set(str(exc))
 
-    def start(self):
+    def start(self, download_only=False):
         if self.busy:
             return
         try:
@@ -166,22 +620,115 @@ class App(tk.Tk):
             folder = Path(self.folder.get())
             if not folder.is_dir():
                 raise ValueError("Thư mục lưu không tồn tại. Hãy chọn lại thư mục.")
+            telegram = None
+            translator = None
+            x_token = None
+            if not download_only:
+                if self.channel_manager is not None and self.channel_manager.winfo_exists():
+                    raise ValueError("Hãy đóng cửa sổ quản lý kênh trước khi tải.")
+                index = self.channel_entry.current()
+                if not 0 <= index < len(self.channels):
+                    raise ValueError("Hãy chọn kênh Telegram đã lưu hoặc nhấn Quản lý để thêm kênh.")
+                telegram = validate_telegram_settings(self.telegram_token.get(), self.channels[index]["id"])
+                translator = self._translator_credentials()
+                x_token = validate_x_token(self.x_token.get())
         except ValueError as exc:
             self.status.set("Chưa thể tải video.")
             self.detail.set(str(exc))
             return
 
-        self.busy = True
+        if self.post_retry and not messagebox.askyesno(
+            "Bỏ lần đăng chưa hoàn tất?",
+            "Tải bài mới sẽ bỏ khả năng thử đăng lại các video trước. Bạn có muốn tiếp tục?",
+            parent=self,
+        ):
+            return
+        if telegram:
+            try:
+                self._save_token_if_changed(telegram[0])
+                if translator != self.saved_translator:
+                    self.saved_translator = self.translator_store.save(translator)
+                if x_token != self.saved_x_token:
+                    self.saved_x_token = self.x_token_store.save(x_token)
+            except TokenStoreError as exc:
+                self.status.set("Không lưu được token.")
+                self.detail.set(str(exc))
+                return
+        self.post_retry = None
+        self.active_like = None
+        self.download_only = download_only
+        self.retry_button.pack_forget()
         self.last_file = None
         self.reveal_button.config(state="disabled")
-        self.download_button.config(state="disabled", text="Đang tải…")
-        self.folder_button.config(state="disabled")
+        self._begin()
+        self.download_button.config(state="disabled", text="Đang xử lý…")
         self.status.set("Đang lấy video từ X…")
         self.detail.set("Vui lòng đợi. Tốc độ phụ thuộc vào kết nối và X.")
         self.progress_value.set(0)
-        threading.Thread(target=self._download, args=(url, folder), daemon=True).start()
+        threading.Thread(target=self._download, args=(url, folder, telegram, translator, None, x_token), daemon=True).start()
 
-    def _download(self, url, folder):
+    def _begin(self):
+        self.busy = True
+        self.download_button.config(state="disabled")
+        self.folder_button.config(state="disabled")
+        self.settings_button.config(state="disabled")
+        self.download_only_button.config(state="disabled")
+        self.token_entry.config(state="disabled")
+        self.channel_entry.config(state="disabled")
+        self.manage_button.config(state="disabled")
+        self.save_token_button.config(state="disabled")
+        self.delete_token_button.config(state="disabled")
+        self.region_entry.config(state="disabled")
+        self.translator_entry.config(state="disabled")
+        self.save_translator_button.config(state="disabled")
+        self.delete_translator_button.config(state="disabled")
+        self.x_token_entry.config(state="disabled")
+        self.save_x_token_button.config(state="disabled")
+        self.delete_x_token_button.config(state="disabled")
+        self.retry_button.config(state="disabled")
+
+    def retry_post(self):
+        if self.busy or self.post_retry is None:
+            return
+        retry = self.post_retry
+        try:
+            if self.channel_manager is not None and self.channel_manager.winfo_exists():
+                raise ValueError("Hãy đóng cửa sổ quản lý kênh trước khi thử lại.")
+            index = self.channel_entry.current()
+            if retry.sent == 0 and 0 <= index < len(self.channels):
+                retry = replace(retry, channel=self.channels[index]["id"])
+            token, _ = validate_telegram_settings(self.telegram_token.get(), retry.channel)
+            translator = None if retry.translated or not retry.text else self._translator_credentials()
+            for path in retry.paths[retry.sent:]:
+                if not path.is_file():
+                    raise ValueError(f"Không tìm thấy tệp: {path}. Hãy tải lại video.")
+        except ValueError as exc:
+            self.status.set("Chưa thể thử đăng lại.")
+            self.detail.set(str(exc))
+            return
+        if not messagebox.askyesno(
+            "Thử đăng lại?",
+            f"Sẽ gửi những video và phần văn bản chưa xác nhận tới {retry.channel}. "
+            "Nếu kết nối bị gián đoạn, nội dung đang gửi có thể đã được đăng. "
+            "Hãy kiểm tra kênh để tránh đăng trùng. Tiếp tục?",
+            parent=self,
+        ):
+            return
+        try:
+            self._save_token_if_changed(token)
+            if translator and translator != self.saved_translator:
+                self.saved_translator = self.translator_store.save(translator)
+        except TokenStoreError as exc:
+            self.status.set("Không lưu được token.")
+            self.detail.set(str(exc))
+            return
+        self.post_retry = retry
+        self._begin()
+        self.status.set("Đang thử đăng lại lên Telegram…")
+        self.detail.set(f"Đã xác nhận {retry.sent}/{len(retry.paths)} video.")
+        threading.Thread(target=self._upload, args=(retry, token, translator), daemon=True).start()
+
+    def _download(self, url, folder, telegram, translator=None, text_override=None, x_token=None):
         completed = []
 
         def hook(data):
@@ -204,19 +751,52 @@ class App(tk.Tk):
             "retries": 3,
         }
         try:
+            text = text_override
+            if telegram and text is None:
+                post_id = re.search(r"/status/(\d+)", url).group(1)
+                text = XClient(x_token).post_text(post_id)
             with yt_dlp.YoutubeDL(options) as downloader:
                 downloader.add_post_processor(RecordFile(downloader, completed), when="after_move")
-                result = downloader.download([url])
-            if result:
-                raise RuntimeError(f"Trình tải trả về mã lỗi {result}.")
+                info = downloader.extract_info(url, download=True)
+            if not isinstance(info, dict):
+                raise RuntimeError("Không lấy được thông tin bài viết.")
             if not completed:
                 raise RuntimeError("Không tìm thấy video trong bài viết.")
             missing = [path for path in completed if not path.is_file()]
             if missing:
                 raise RuntimeError(f"Không tìm thấy tệp sau khi tải: {missing[0]}")
-            self.events.put(("done", completed))
         except Exception as exc:
             self.events.put(("error", str(exc)))
+            return
+
+        if telegram:
+            self._upload(PostRetry(tuple(completed), 0, url, telegram[1], text), telegram[0], translator)
+        else:
+            self.events.put(("done", (completed, False)))
+
+    def _upload(self, retry, token, translator=None):
+        self.events.put(("uploading", retry.paths))
+        sent = retry.sent
+        text_sent = retry.text_sent
+        try:
+            if retry.text and not retry.translated:
+                if not translator:
+                    raise TranslationError("Hãy cấu hình Azure Translator trong Cài đặt rồi thử lại.")
+                retry = replace(retry, text=translate_to_english(retry.text, translator), translated=True)
+            caption, remaining_text = split_post_text(retry.text, retry.url)
+            if sent == 0:
+                send_video(token, retry.channel, retry.paths[0], caption)
+                sent = 1
+            for chunk in remaining_text[text_sent:]:
+                send_text(token, retry.channel, chunk)
+                text_sent += 1
+            for path in retry.paths[sent:]:
+                send_video(token, retry.channel, path, "")
+                sent += 1
+        except (TelegramError, TranslationError) as exc:
+            self.events.put(("telegram_error", (replace(retry, sent=sent, text_sent=text_sent), str(exc))))
+            return
+        self.events.put(("done", (retry.paths, True)))
 
     def _drain(self):
         try:
@@ -232,25 +812,90 @@ class App(tk.Tk):
                 elif kind == "processing":
                     self.status.set("Đang hoàn tất…")
                     self.detail.set("Đang lưu tệp vào thư mục đã chọn.")
-                elif kind == "done":
-                    self.progress_value.set(100)
-                    self.status.set("Tải xong!")
+                elif kind == "uploading":
+                    self.status.set("Đang đăng lên Telegram…")
+                    self.detail.set(f"Đã tải {len(value)} video. Vui lòng đợi gửi lên kênh.")
                     self.last_file = value[-1]
-                    self.detail.set(f"Đã lưu {len(value)} video. Tệp cuối: {self.last_file}")
+                    self.reveal_button.config(state="normal")
+                elif kind == "done":
+                    completed, posted = value
+                    self.post_retry = None
+                    self.active_like = None
+                    self.retry_button.pack_forget()
+                    self.progress_value.set(100)
+                    self.status.set("Đã tải và đăng Telegram!" if posted else "Tải xong!")
+                    self.last_file = completed[-1]
+                    self.detail.set(f"Đã lưu {len(completed)} video. Tệp cuối: {self.last_file}")
+                    if self.monitor_failure:
+                        self.status.set("Đã đăng; theo dõi X đã dừng.")
+                        self.detail.set(self.monitor_failure)
                     self.reveal_button.config(state="normal")
                     self._finish()
-                elif kind == "error":
-                    self.status.set("Không tải được video.")
-                    self.detail.set("Kiểm tra link và quyền truy cập. X có thể yêu cầu đăng nhập hoặc hạn chế truy cập. Chi tiết: " + value)
+                elif kind == "telegram_error":
+                    retry, message = value
+                    self.post_retry = retry
+                    if self.active_like is not None:
+                        self._stop_monitor()
+                    self.progress_value.set(100)
+                    self.last_file = retry.paths[-1]
+                    self.reveal_button.config(state="normal")
+                    self.status.set("Đã tải, nhưng chưa đăng hết lên Telegram.")
+                    self.detail.set(f"Đã đăng {retry.sent}/{len(retry.paths)} video tới {retry.channel}. Tệp cuối: {self.last_file}. {message}")
                     self._finish()
+                    self.retry_button.pack(side="right", padx=(8, 0))
+                elif kind == "error":
+                    was_like = self.active_like is not None
+                    if was_like:
+                        self.like_queue.insert(0, self.active_like)
+                        self.active_like = None
+                        self._stop_monitor()
+                    self.status.set("Không tải được video.")
+                    self.detail.set(("Đã dừng theo dõi; khởi động lại để thử bài đang chờ. " if was_like else "") + "Kiểm tra link và quyền truy cập. X có thể yêu cầu đăng nhập hoặc hạn chế truy cập. Chi tiết: " + value)
+                    self._finish()
+                    self.download_button.config(text="Thử tải lại" if self.download_only else "Thử đăng lại")
+                elif kind == "monitor_ready" and value is self.monitor and self.monitor_running:
+                    self.monitor_ready = True
+                    self.status.set("Đang theo dõi lượt thích X.")
+                    self.detail.set("Kiểm tra mỗi 60 giây; chỉ xử lý lượt thích mới sau khi bắt đầu.")
+                elif kind == "monitor_post":
+                    monitor, post = value
+                    if (monitor is self.monitor
+                            and (self.active_like is None or self.active_like[0].id != post.id)
+                            and all(queued.id != post.id for queued, _ in self.like_queue)):
+                        self.like_queue.append((post, self.monitor_settings))
+                elif kind == "monitor_error":
+                    monitor, message = value
+                    if monitor is self.monitor and self.monitor_running:
+                        self._stop_monitor()
+                        self.monitor_failure = message
+                        self.status.set("Không thể theo dõi lượt thích X.")
+                        self.detail.set(message)
+                elif kind == "monitor_stopped" and value is self.monitor:
+                    self.monitor = None
         except queue.Empty:
             pass
+        self._start_queued_like()
         self.after(100, self._drain)
 
     def _finish(self):
         self.busy = False
-        self.download_button.config(state="normal", text="Tải video xuống  ↓")
+        self.download_button.config(state="normal", text="Đăng lên Telegram")
         self.folder_button.config(state="normal")
+        self.settings_button.config(state="normal")
+        self.download_only_button.config(state="normal")
+        self.token_entry.config(state="normal")
+        self.channel_entry.config(state="readonly")
+        self.manage_button.config(state="normal")
+        self.save_token_button.config(state="normal")
+        self.delete_token_button.config(state="normal")
+        self.region_entry.config(state="normal")
+        self.translator_entry.config(state="normal")
+        self.save_translator_button.config(state="normal")
+        self.delete_translator_button.config(state="normal")
+        self.x_token_entry.config(state="normal")
+        self.save_x_token_button.config(state="normal")
+        self.delete_x_token_button.config(state="normal")
+        self.retry_button.config(state="normal")
 
 
 if __name__ == "__main__":
