@@ -30,8 +30,6 @@ def detect_language(text, *, best_effort=False):
         if best_effort:
             return "und"
         raise TranslationError("Không chắc chắn về ngôn ngữ. Hãy chọn giữ nguyên nội dung và thử lại.")
-    if not best_effort and languages[0].prob < 0.85:
-        raise TranslationError("Không chắc chắn về ngôn ngữ. Hãy chọn giữ nguyên nội dung và thử lại.")
     return languages[0].lang
 
 

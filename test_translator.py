@@ -35,8 +35,19 @@ class TranslatorTests(unittest.TestCase):
         self.assertIsNone(detect_language("😀 https://x.com/u/status/1 @user"))
         with patch("translator.detect_langs", return_value=[SimpleNamespace(lang="en", prob=0.5)]):
             self.assertEqual(process_post_text("Mixed words", ENGLISH_ONLY), "Mixed words")
-            with self.assertRaises(TranslationError):
-                process_post_text("Mixed words", TRANSLATE)
+            self.assertEqual(process_post_text("Mixed words", TRANSLATE), "Mixed words")
+
+    def test_short_english_caption_does_not_block_translation_mode(self):
+        with patch("translator._translation_for") as model:
+            self.assertEqual(process_post_text("Thank you!", TRANSLATE), "Thank you!")
+        model.assert_not_called()
+
+    def test_uncertain_non_english_caption_uses_best_language(self):
+        with patch("translator.detect_langs", return_value=[SimpleNamespace(lang="vi", prob=0.6)]), \
+             patch("translator._translation_for") as model:
+            model.return_value.translate.return_value = "Hello"
+            self.assertEqual(process_post_text("Xin chào", TRANSLATE), "Hello")
+        model.assert_called_once_with("vi")
 
     def test_english_only_keeps_short_english_and_drops_other_languages(self):
         for text in ("Hello world", "Great video!", "Thank you!"):
