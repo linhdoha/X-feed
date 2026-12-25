@@ -4,7 +4,7 @@
 
 ## Sử dụng
 
-Tải `X Video Downloader.exe` từ mục Releases và mở ứng dụng. Dán link bài viết X, chọn thư mục lưu, rồi nhấn **Tải video xuống**. Sau khi tải xong, đường dẫn tệp cuối được hiển thị; nhấn **Hiện tệp** để chọn tệp đó trong Explorer.
+Tải `X.Video.Downloader.exe` từ mục Releases và mở ứng dụng. Dán link bài viết X, chọn thư mục lưu, rồi nhấn **Tải video xuống**. Sau khi tải xong, đường dẫn tệp cuối được hiển thị; nhấn **Hiện tệp** để chọn tệp đó trong Explorer.
 
 ## Chạy từ mã nguồn
 
