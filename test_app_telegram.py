@@ -10,7 +10,7 @@ from channel_store import load_channels, save_channels
 from like_monitor import LikedPost
 from telegram_upload import TelegramError
 from token_store import TokenStoreError
-from translator import ENGLISH_ONLY, ORIGINAL, TRANSLATE, TranslationError, process_post_text
+from translator import ENGLISH_ONLY, ORIGINAL, TRANSLATE, TRANSLATE_VIETNAMESE, TranslationError, process_post_text
 
 
 class FakeDownloader:
@@ -210,6 +210,16 @@ class DownloadTelegramTests(unittest.TestCase):
         self.assertEqual(self.state.events.get_nowait(), ("uploading", tuple(self.paths)))
         self.assertEqual(self.state.events.get_nowait(), ("telegram_error", (retry, "Dịch lỗi")))
 
+    def test_vietnamese_mode_posts_translated_text_with_source_link(self):
+        retry = app.PostRetry((self.paths[0],), 0, "https://x.com/u/status/1", "@channel",
+                              "Hello everyone", mode=TRANSLATE_VIETNAMESE)
+        with patch("app.process_post_text", return_value="Xin chào mọi người") as translate, \
+             patch("app.send_video") as video:
+            app.App._upload(self.state, retry, "123:abc")
+        translate.assert_called_once_with("Hello everyone", TRANSLATE_VIETNAMESE)
+        self.assertIn("Xin chào mọi người", video.call_args.args[3])
+        self.assertIn("https://x.com/u/status/1", video.call_args.args[3])
+
     def test_manual_post_gets_full_text_from_x_api(self):
         with patch("app.XClient") as client, patch("app.send_video") as video:
             client.return_value.post_text.return_value = "Full\ntext"
@@ -389,6 +399,14 @@ class TelegramUiTests(unittest.TestCase):
         self.window = self.make_window()
         self.window.update()
         self.assertEqual(self.window._content_mode(), ORIGINAL)
+
+    def test_vietnamese_content_mode_is_persisted(self):
+        self.window.content_mode.set(app.MODE_LABELS[TRANSLATE_VIETNAMESE])
+        self.window.save_content_mode()
+        self.cleanup_window()
+        self.window = self.make_window()
+        self.window.update()
+        self.assertEqual(self.window._content_mode(), TRANSLATE_VIETNAMESE)
 
     def test_selected_folder_survives_restart_and_mode_changes(self):
         self.window.mode_entry.current(1)

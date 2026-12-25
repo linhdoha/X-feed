@@ -21,7 +21,7 @@ from telegram_upload import TelegramError, send_text, send_video, split_post_tex
 from token_store import TokenStore, TokenStoreError
 from threads_extractor import ThreadsEmbedIE
 from tray import ICON_PATH, SystemTray
-from translator import ENGLISH_ONLY, ORIGINAL, TRANSLATE, TranslationError, process_post_text
+from translator import ENGLISH_ONLY, ORIGINAL, TRANSLATE, TRANSLATE_VIETNAMESE, TranslationError, process_post_text
 
 
 BG = "#f4f6f9"
@@ -33,6 +33,7 @@ MODE_LABELS = {
     TRANSLATE: "Dịch sang tiếng Anh",
     ORIGINAL: "Giữ nguyên nội dung",
     ENGLISH_ONLY: "Chỉ giữ text tiếng Anh",
+    TRANSLATE_VIETNAMESE: "Dịch sang tiếng Việt",
 }
 
 
