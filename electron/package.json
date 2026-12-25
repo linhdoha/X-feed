@@ -1,0 +1,7 @@
+{
+  "name": "cliprelay",
+  "productName": "ClipRelay",
+  "version": "2.0.0",
+  "main": "main.js",
+  "private": true
+}

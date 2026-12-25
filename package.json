@@ -1,0 +1,14 @@
+{
+  "name": "cliprelay-desktop",
+  "private": true,
+  "version": "2.0.0",
+  "description": "ClipRelay Electron desktop application",
+  "scripts": {
+    "start": "electron electron",
+    "test": "node --test electron/*.test.js"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "electron": "45.8.2"
+  }
+}

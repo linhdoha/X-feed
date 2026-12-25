@@ -1,12 +1,14 @@
 # ClipRelay
 
-Ứng dụng Windows tải video công khai từ X, Instagram, Threads, YouTube, TikTok và Facebook rồi đăng kèm nội dung lên Telegram. Chỉ tải và đăng nội dung bạn có quyền sử dụng; các nền tảng có thể yêu cầu đăng nhập hoặc hạn chế truy cập.
+Ứng dụng Windows với giao diện Electron tải video công khai từ X, Instagram, Threads, YouTube, TikTok và Facebook rồi đăng kèm nội dung lên Telegram. Chỉ tải và đăng nội dung bạn có quyền sử dụng; các nền tảng có thể yêu cầu đăng nhập hoặc hạn chế truy cập.
 
 ## Sử dụng
 
 Các tính năng Telegram, dịch và theo dõi được mô tả dưới đây hiện chỉ có trong mã nguồn; Release v1.0.0 chưa hỗ trợ. Build từ mã nguồn theo hướng dẫn bên dưới để sử dụng chúng.
 
 Mở **Cài đặt** để cấu hình bot và kênh. Trên màn hình chính, dán link bài viết hoặc video, chọn kênh và chế độ nội dung rồi nhấn **Đăng lên Telegram**. Hỗ trợ các link video/bài viết thông dụng, bao gồm link Threads có đuôi `/media`, YouTube Shorts, TikTok và Facebook Reels; link kênh, trang cá nhân và playlist không được nhận. Link YouTube có playlist chỉ tải video được chọn. Sau khi xử lý thành công, link đã gửi được xóa khỏi ô nhập; nếu có lỗi hoặc bạn đã nhập link khác, ô được giữ nguyên. Video được lưu trên máy; nhấn **Hiện tệp** để chọn tệp cuối trong Explorer. **Chỉ tải video** không cần cấu hình các dịch vụ.
+
+Menu **Giao diện** cho phép chọn Đêm xanh, Sáng, Đá phiến hoặc theo giao diện hệ thống. Lựa chọn được ghi nhớ trên máy. Electron chạy giao diện và khay hệ thống; tiến trình Python cục bộ xử lý video, dịch và Telegram.
 
 Khả năng tải thực tế tùy thuộc vào video công khai, khu vực, giới hạn truy cập và hỗ trợ của yt-dlp; ứng dụng không hỗ trợ nhập tài khoản/cookie các nền tảng này. FFmpeg được đóng gói để ghép hình và tiếng khi nguồn cung cấp riêng. Nếu nguồn chỉ cung cấp hình không tiếng, ứng dụng sẽ cảnh báo. Với Threads, ứng dụng lấy video và text từ trang nhúng công khai; những bài không cho nhúng hoặc yêu cầu đăng nhập có thể không tải được.
 
@@ -45,22 +47,19 @@ Khi kết nối gián đoạn, Telegram có thể đã nhận nội dung đang g
 
 ## Chạy từ mã nguồn
 
-Trên Windows, cài Python 3.13 có hỗ trợ Tkinter, sau đó chạy trong PowerShell:
-
-```powershell
-py -3.13 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe app.py
-```
-
-## Build EXE
-
-Trên Windows, dùng Python 3.13:
+Trên Windows, cài Node.js 22 trở lên và Python 3.13 có hỗ trợ Tkinter, sau đó chạy trong PowerShell:
 
 ```powershell
 py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-build.txt
-.\.venv\Scripts\python.exe -m PyInstaller --noconfirm --clean --onedir --windowed --name "ClipRelay" --icon "assets\app.ico" --add-data "assets\app.ico;assets" --add-binary ".venv\Lib\site-packages\sentencepiece.libs\*.dll;sentencepiece.libs" --hidden-import pystray._win32 --collect-data imageio_ffmpeg --collect-data langdetect --collect-all argostranslate --collect-all minisbd app.py
+npm ci
+npm start
 ```
 
-Mở `dist\ClipRelay\ClipRelay.exe` và giữ nguyên toàn bộ thư mục `dist\ClipRelay` bên cạnh tệp EXE. Bản dịch ngoại tuyến làm tăng dung lượng đáng kể. Khả năng tải video phụ thuộc vào X và phiên bản yt-dlp.
+Giao diện Tkinter cũ vẫn có thể chạy bằng `.\.venv\Scripts\python.exe app.py` trong khi chuyển đổi; không chạy đồng thời hai phiên bản nếu đang sửa cấu hình hoặc tự động đăng.
+
+## Build ứng dụng Windows
+
+Sau khi cài dependencies như trên, chạy `.\scripts\build-electron.ps1`. Script tạo một thư mục mới trong `dist`, không ghi đè bản build cũ, và in đường dẫn tới `ClipRelay.exe`. Giữ nguyên toàn bộ thư mục `ClipRelay-win32-x64` cùng tệp EXE; thư mục `backend` cạnh `app` là đầu ra trung gian, không cần phân phối. Có thể chọn đường dẫn mới bằng `.\scripts\build-electron.ps1 -Output dist\ten-thu-muc-moi`.
+
+Backend Python được đóng gói kèm FFmpeg, Argos Translate và các DLL SentencePiece, nên máy chạy bản build không cần cài Python hay Node.js. Gói dịch ngoại tuyến làm tăng dung lượng đáng kể; khả năng tải video phụ thuộc vào nền tảng và phiên bản yt-dlp.
