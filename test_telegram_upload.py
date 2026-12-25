@@ -68,11 +68,15 @@ class TelegramUploadTests(unittest.TestCase):
 
     def test_text_splitting_preserves_emoji_and_respects_limits(self):
         text = "😀" * 3000 + "\nend"
-        url = "https://x.com/u/status/1"
-        caption, rest = split_post_text(text, url)
-        self.assertEqual(caption + "".join(rest), text + "\n\n" + url)
+        caption, rest = split_post_text(text)
+        self.assertEqual(caption + "".join(rest), text)
         self.assertLessEqual(len(caption.encode("utf-16-le")) // 2, 1024)
         self.assertTrue(all(len(part.encode("utf-16-le")) // 2 <= 4096 for part in rest))
+
+    def test_empty_text_and_links_in_original_content(self):
+        self.assertEqual(split_post_text(""), ("", []))
+        text = "Visit https://example.com for details"
+        self.assertEqual(split_post_text(text), (text, []))
 
     def test_uploads_video_as_multipart_with_source_caption(self):
         send_video("123:abc", "-100123", self.path, "https://x.com/u/status/1")
@@ -168,7 +172,8 @@ class TelegramPostingIntegrationTests(unittest.TestCase):
         self.assertIn(b"test video", requests[0][1])
         self.assertIn("é".encode(), requests[0][1])
         self.assertEqual(requests[1][1], requests[2][1])
-        self.assertIn("https://x.com/u/status/1", json.loads(requests[2][1])["text"])
+        self.assertNotIn(b"https://x.com/u/status/1", requests[0][1])
+        self.assertEqual(json.loads(requests[2][1])["text"], "é" * (1500 - 1024))
 
 
 if __name__ == "__main__":

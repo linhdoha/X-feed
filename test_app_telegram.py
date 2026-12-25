@@ -219,15 +219,14 @@ class DownloadTelegramTests(unittest.TestCase):
         self.assertEqual(self.state.events.get_nowait(), ("uploading", tuple(self.paths)))
         self.assertEqual(self.state.events.get_nowait(), ("telegram_error", (retry, "Dịch lỗi")))
 
-    def test_vietnamese_mode_posts_translated_text_with_source_link(self):
+    def test_vietnamese_mode_posts_translated_text_without_source_link(self):
         retry = app.PostRetry((self.paths[0],), 0, "https://x.com/u/status/1", "@channel",
                               "Hello everyone", mode=TRANSLATE_VIETNAMESE)
         with patch("app.process_post_text", return_value="Xin chào mọi người") as translate, \
              patch("app.send_video") as video:
             app.App._upload(self.state, retry, "123:abc")
         translate.assert_called_once_with("Hello everyone", TRANSLATE_VIETNAMESE)
-        self.assertIn("Xin chào mọi người", video.call_args.args[3])
-        self.assertIn("https://x.com/u/status/1", video.call_args.args[3])
+        self.assertEqual(video.call_args.args[3], "Xin chào mọi người")
 
     def test_manual_post_gets_full_text_from_x_api(self):
         with patch("app.XClient") as client, patch("app.send_video") as video:
@@ -249,10 +248,10 @@ class DownloadTelegramTests(unittest.TestCase):
                 app.App._download(self.state, url, Path(self.temp.name), ("123:abc", "@channel"), ORIGINAL, None, "oauth-token")
                 client.assert_not_called()
                 self.assertIn("Nội dung bài viết", video.call_args_list[0].args[3])
-                self.assertIn(url, video.call_args_list[0].args[3])
+                self.assertNotIn(url, video.call_args_list[0].args[3])
                 self.assertEqual(FakeDownloader.options["noplaylist"], "youtube.com" in url)
 
-    def test_threads_posts_extracted_text_and_original_link(self):
+    def test_threads_posts_extracted_text_without_original_link(self):
         url = "https://www.threads.com/@user/post/Cabc123"
         with patch("app.ThreadsEmbedIE") as extractor, patch("app.XClient") as client, patch("app.send_video") as video:
             extractor.return_value.extract.return_value = {"description": "Threads text"}
@@ -260,7 +259,7 @@ class DownloadTelegramTests(unittest.TestCase):
         extractor.return_value.extract.assert_called_once_with(url)
         client.assert_not_called()
         self.assertIn("Threads text", video.call_args_list[0].args[3])
-        self.assertIn(url, video.call_args_list[0].args[3])
+        self.assertNotIn(url, video.call_args_list[0].args[3])
 
     def test_playlist_entries_can_supply_description(self):
         with patch.object(FakeDownloader, "extract_info", autospec=True) as extract, patch("app.send_video") as video:
@@ -313,7 +312,7 @@ class DownloadTelegramTests(unittest.TestCase):
         _, (_, _, warning) = self.state.events.get_nowait()
         self.assertIn("không hợp lệ", warning)
 
-    def test_missing_metadata_still_posts_source_link_and_warns(self):
+    def test_missing_metadata_posts_video_without_caption_and_warns(self):
         with patch.object(FakeDownloader, "extract_info", autospec=True) as extract, patch("app.send_video") as video:
             def no_description(downloader, url, download=True):
                 downloader.processor.paths.extend(self.paths)
@@ -321,7 +320,7 @@ class DownloadTelegramTests(unittest.TestCase):
             extract.side_effect = no_description
             app.App._download(self.state, "https://x.com/u/status/1", Path(self.temp.name),
                               ("123:abc", "@channel"), ORIGINAL)
-        self.assertEqual(video.call_args_list[0].args[3], "https://x.com/u/status/1")
+        self.assertEqual(video.call_args_list[0].args[3], "")
         self.state.events.get_nowait()
         self.assertEqual(self.state.events.get_nowait(), ("sending", None))
         _, (_, _, warning) = self.state.events.get_nowait()
@@ -345,7 +344,7 @@ class DownloadTelegramTests(unittest.TestCase):
                               "Xin chào", mode=ENGLISH_ONLY)
         with patch("app.process_post_text", return_value=""), patch("app.send_video") as video:
             app.App._upload(self.state, retry, "123:abc")
-        self.assertEqual(video.call_args.args[3], "https://x.com/u/status/1")
+        self.assertEqual(video.call_args.args[3], "")
 
     def test_english_only_posts_when_language_cannot_be_identified(self):
         from langdetect import LangDetectException
@@ -357,7 +356,7 @@ class DownloadTelegramTests(unittest.TestCase):
              patch("translator.detect_langs", side_effect=LangDetectException(ErrorCode.CantDetectError, "No features")), \
              patch("app.send_video") as video:
             app.App._upload(self.state, retry, "123:abc")
-        self.assertEqual(video.call_args.args[3], "https://x.com/u/status/1")
+        self.assertEqual(video.call_args.args[3], "")
         self.assertEqual(self.state.events.get_nowait(), ("uploading", tuple(self.paths[:1])))
         self.assertEqual(self.state.events.get_nowait(), ("sending", None))
         self.assertEqual(self.state.events.get_nowait(), ("done", (tuple(self.paths[:1]), True, None)))

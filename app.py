@@ -983,7 +983,7 @@ class App(tk.Tk):
                 text = description if isinstance(description, str) else ""
                 text_warning = ("Text từ nguồn có thể bị rút gọn hoặc mất xuống dòng."
                                 if text.strip()
-                                else "Không lấy được text; video chỉ kèm link bài gốc.")
+                                else "Không lấy được text; video sẽ được đăng không có nội dung.")
                 if x_token and is_x_url(url):
                     try:
                         post_id = re.search(r"/status/(\d+)", url).group(1)
@@ -1006,7 +1006,7 @@ class App(tk.Tk):
                 prepare_text = getattr(self, "_process_post_text", process_post_text)
                 retry = replace(retry, text=prepare_text(retry.text, retry.mode),
                                 original_text=retry.text, prepared=True)
-            caption, remaining_text = split_post_text(retry.text, retry.url)
+            caption, remaining_text = split_post_text(retry.text)
             self.events.put(("sending", None))
             if sent == 0:
                 send_video(token, retry.channel, retry.paths[0], caption)

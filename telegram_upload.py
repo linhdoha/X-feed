@@ -31,13 +31,12 @@ def validate_telegram_settings(token, channel):
     return token, channel
 
 
-def split_post_text(text, source_url):
-    content = f"{text}\n\n{source_url}" if text else source_url
+def split_post_text(text):
     parts = []
     current = []
     units = 0
     limit = 1024
-    for char in content:
+    for char in text:
         width = 2 if ord(char) > 0xFFFF else 1
         if units + width > limit:
             parts.append("".join(current))
