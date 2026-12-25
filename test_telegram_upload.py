@@ -1,10 +1,17 @@
+import http.client
 import json
+import queue
 import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import MethodType, SimpleNamespace
 from unittest.mock import patch
 
+from app import App, PostRetry
 from telegram_upload import MAX_UPLOAD_BYTES, TelegramError, send_video, split_post_text, validate_telegram_settings
+from translator import ORIGINAL
 
 
 class FakeResponse:
@@ -107,6 +114,59 @@ class TelegramUploadTests(unittest.TestCase):
             send_video("123:abc", "@channel", self.path, "https://x.com/u/status/1")
         self.assertNotIn("123:abc", str(error.exception))
         self.assertIn("có thể đã được đăng", str(error.exception))
+
+
+class TelegramPostingIntegrationTests(unittest.TestCase):
+    def test_video_and_text_retry_over_http(self):
+        requests = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = self.rfile.read(int(self.headers["Content-Length"]))
+                requests.append((self.path, body))
+                fail = self.path.endswith("/sendMessage") and sum(
+                    path.endswith("/sendMessage") for path, _ in requests
+                ) == 1
+                response = json.dumps({"ok": not fail, "description": "temporary error"}).encode()
+                self.send_response(500 if fail else 200)
+                self.send_header("Content-Length", str(len(response)))
+                self.end_headers()
+                self.wfile.write(response)
+
+            def log_message(self, format, *args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(worker.join)
+        self.addCleanup(server.shutdown)
+
+        def local_connection(host, timeout):
+            return http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=timeout)
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "video.mp4"
+            path.write_bytes(b"test video")
+            state = SimpleNamespace(events=queue.Queue())
+            state._upload = MethodType(App._upload, state)
+            retry = PostRetry((path,), 0, "https://x.com/u/status/1", "@channel", "é" * 1500, mode=ORIGINAL)
+            with patch("telegram_upload.http.client.HTTPSConnection", side_effect=local_connection):
+                App._upload(state, retry, "123:abc")
+                self.assertEqual(state.events.get_nowait()[0], "uploading")
+                kind, (pending, _) = state.events.get_nowait()
+                self.assertEqual((kind, pending.sent, pending.text_sent), ("telegram_error", 1, 0))
+                App._upload(state, pending, "123:abc")
+                self.assertEqual(state.events.get_nowait()[0], "uploading")
+                self.assertEqual(state.events.get_nowait()[0], "done")
+
+        self.assertEqual([path.rsplit("/", 1)[-1] for path, _ in requests],
+                         ["sendVideo", "sendMessage", "sendMessage"])
+        self.assertIn(b"test video", requests[0][1])
+        self.assertIn("é".encode(), requests[0][1])
+        self.assertEqual(requests[1][1], requests[2][1])
+        self.assertIn("https://x.com/u/status/1", json.loads(requests[2][1])["text"])
 
 
 if __name__ == "__main__":
