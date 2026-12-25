@@ -15,9 +15,10 @@ from translator import ENGLISH_ONLY, ORIGINAL, TRANSLATE, TranslationError, proc
 
 class FakeDownloader:
     paths = []
+    options = None
 
     def __init__(self, options):
-        pass
+        FakeDownloader.options = options
 
     def __enter__(self):
         return self
@@ -28,9 +29,18 @@ class FakeDownloader:
     def add_post_processor(self, processor, when):
         self.processor = processor
 
-    def extract_info(self, url, download=True):
+    def add_info_extractor(self, extractor):
+        self.extractor = extractor
+
+    def extract_info(self, url, download=True, ie_key=None):
+        if ie_key:
+            return self.process_ie_result(self.extractor.extract(url), download=download)
         self.processor.paths.extend(self.paths)
         return {"description": "Nội dung bài viết"}
+
+    def process_ie_result(self, info, download=True):
+        self.processor.paths.extend(self.paths)
+        return info
 
 
 class FakeTokenStore:
@@ -64,6 +74,47 @@ class FakeTray:
         self.notifications.append(message)
 
 
+class VideoUrlTests(unittest.TestCase):
+    def test_supported_video_urls(self):
+        examples = {
+            "http://X.com/user/status/123/video/1?ref=x#part": "https://x.com/user/status/123/video/1",
+            "https://www.instagram.com/reel/Cabc_123/?igsh=abc": "https://www.instagram.com/reel/Cabc_123",
+            "https://instagram.com/p/Cabc_123/": "https://instagram.com/p/Cabc_123",
+            "https://www.threads.net/@user/post/Cabc123?x=1": "https://www.threads.net/@user/post/Cabc123",
+            "https://threads.com/t/Cabc123": "https://threads.com/t/Cabc123",
+            "https://www.youtube.com/watch?v=abcdefghijk&list=PL123&t=10": "https://www.youtube.com/watch?v=abcdefghijk",
+            "https://youtu.be/abcdefghijk?si=tracking": "https://youtu.be/abcdefghijk",
+            "https://m.youtube.com/shorts/abcdefghijk?feature=share": "https://m.youtube.com/shorts/abcdefghijk",
+            "https://tiktok.com/@user/video/123?foo=bar": "https://www.tiktok.com/@user/video/123",
+            "https://vm.tiktok.com/Zabcd/": "https://vm.tiktok.com/Zabcd",
+            "https://www.facebook.com/watch/?v=123&ref=share": "https://www.facebook.com/watch?v=123",
+            "https://m.facebook.com/story.php?story_fbid=123&id=456&ref=share": "https://m.facebook.com/story.php?story_fbid=123&id=456",
+            "https://facebook.com/user/videos/123/": "https://facebook.com/user/videos/123",
+            "https://facebook.com/share/r/abc123/": "https://facebook.com/share/r/abc123",
+            "https://fb.watch/AbC_123/": "https://fb.watch/AbC_123",
+        }
+        for raw, expected in examples.items():
+            with self.subTest(raw=raw):
+                self.assertEqual(app.normalize_url(raw), expected)
+
+    def test_rejects_untrusted_or_non_video_urls(self):
+        for url in (
+            "https://youtube.com.evil.test/watch?v=abcdefghijk",
+            "https://youtube.com/playlist?list=PL123",
+            "https://youtube.com/watch?v=abcdefghijk&v=12345678901",
+            "https://youtu.be/invalid",
+            "https://www.instagram.com/user/",
+            "https://www.tiktok.com/@user",
+            "https://facebook.com/watch?v=abc",
+            "https://user@x.com/u/status/1",
+            "https://@x.com/u/status/1",
+            "https://x.com:443/u/status/1",
+            "file:///x.com/u/status/1",
+        ):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                app.normalize_url(url)
+
+
 class DownloadTelegramTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -85,7 +136,26 @@ class DownloadTelegramTests(unittest.TestCase):
         with patch("app.send_video") as send:
             app.App._download(self.state, "https://x.com/u/status/1", Path(self.temp.name), None)
         send.assert_not_called()
+        self.assertFalse(FakeDownloader.options["noplaylist"])
+        self.assertTrue(Path(FakeDownloader.options["ffmpeg_location"]).is_file())
         self.assertEqual(self.state.events.get_nowait(), ("done", (self.paths, False, None)))
+
+    def test_video_only_source_warns_when_downloading_or_posting(self):
+        def video_only(downloader, url, download=True, ie_key=None):
+            downloader.processor.paths.extend(self.paths)
+            return {"description": "Original", "acodec": "none"}
+        with patch.object(FakeDownloader, "extract_info", autospec=True, side_effect=video_only):
+            app.App._download(self.state, "https://instagram.com/p/ABC", Path(self.temp.name), None)
+            kind, (_, posted, warning) = self.state.events.get_nowait()
+            self.assertEqual((kind, posted), ("done", False))
+            self.assertIn("âm thanh", warning)
+            with patch("app.send_video"):
+                app.App._download(self.state, "https://instagram.com/p/ABC", Path(self.temp.name),
+                                  ("123:abc", "@channel"), ORIGINAL)
+            self.state.events.get_nowait()
+            kind, (_, posted, warning) = self.state.events.get_nowait()
+            self.assertEqual((kind, posted), ("done", True))
+            self.assertIn("âm thanh", warning)
 
     def test_partial_post_failure_retains_downloads_and_reports_count(self):
         with patch("app.send_video", side_effect=[None, TelegramError("Lỗi Telegram")]) as send:
@@ -148,6 +218,49 @@ class DownloadTelegramTests(unittest.TestCase):
         client.return_value.post_text.assert_called_once_with("1")
         self.assertIn("Full\ntext", video.call_args_list[0].args[3])
 
+    def test_non_x_sources_do_not_use_x_token_and_keep_source_text(self):
+        urls = (
+            "https://www.instagram.com/reel/Cabc123",
+            "https://www.youtube.com/watch?v=abcdefghijk",
+            "https://www.tiktok.com/@user/video/123",
+            "https://www.facebook.com/reel/123",
+        )
+        for url in urls:
+            with self.subTest(url=url), patch("app.XClient") as client, patch("app.send_video") as video:
+                app.App._download(self.state, url, Path(self.temp.name), ("123:abc", "@channel"), ORIGINAL, None, "oauth-token")
+                client.assert_not_called()
+                self.assertIn("Nội dung bài viết", video.call_args_list[0].args[3])
+                self.assertIn(url, video.call_args_list[0].args[3])
+                self.assertEqual(FakeDownloader.options["noplaylist"], "youtube.com" in url)
+
+    def test_threads_posts_extracted_text_and_original_link(self):
+        url = "https://www.threads.com/@user/post/Cabc123"
+        with patch("app.ThreadsEmbedIE") as extractor, patch("app.XClient") as client, patch("app.send_video") as video:
+            extractor.return_value.extract.return_value = {"description": "Threads text"}
+            app.App._download(self.state, url, Path(self.temp.name), ("123:abc", "@channel"), ORIGINAL, None, "oauth-token")
+        extractor.return_value.extract.assert_called_once_with(url)
+        client.assert_not_called()
+        self.assertIn("Threads text", video.call_args_list[0].args[3])
+        self.assertIn(url, video.call_args_list[0].args[3])
+
+    def test_playlist_entries_can_supply_description(self):
+        with patch.object(FakeDownloader, "extract_info", autospec=True) as extract, patch("app.send_video") as video:
+            def playlist(downloader, url, download=True):
+                downloader.processor.paths.extend(self.paths)
+                return {"entries": [{"description": "Original text"}]}
+            extract.side_effect = playlist
+            app.App._download(self.state, "https://instagram.com/p/Cabc123", Path(self.temp.name),
+                              ("123:abc", "@channel"), ORIGINAL)
+        self.assertIn("Original text", video.call_args_list[0].args[3])
+
+    def test_threads_failure_explains_extractor_limit(self):
+        with patch("app.ThreadsEmbedIE") as extractor:
+            extractor.return_value.extract.side_effect = RuntimeError("Threads không cung cấp video công khai")
+            app.App._download(self.state, "https://threads.com/t/Cabc123", Path(self.temp.name), None)
+        kind, message = self.state.events.get_nowait()
+        self.assertEqual(kind, "error")
+        self.assertIn("Threads không cung cấp video công khai", message)
+
     def test_manual_post_without_oauth_uses_video_metadata(self):
         with patch("app.XClient") as client, patch("app.send_video") as video:
             app.App._download(self.state, "https://x.com/u/status/1", Path(self.temp.name),
@@ -187,6 +300,18 @@ class DownloadTelegramTests(unittest.TestCase):
             app.App._download(self.state, "https://x.com/u/status/1", Path(self.temp.name),
                               ("123:abc", "@channel"), ORIGINAL)
         self.assertEqual(video.call_args_list[0].args[3], "https://x.com/u/status/1")
+        self.state.events.get_nowait()
+        _, (_, _, warning) = self.state.events.get_nowait()
+        self.assertIn("Không lấy được text", warning)
+
+    def test_empty_metadata_still_warns(self):
+        with patch.object(FakeDownloader, "extract_info", autospec=True) as extract, patch("app.send_video"):
+            def no_description(downloader, url, download=True):
+                downloader.processor.paths.extend(self.paths)
+                return {"description": ""}
+            extract.side_effect = no_description
+            app.App._download(self.state, "https://youtube.com/watch?v=abcdefghijk", Path(self.temp.name),
+                              ("123:abc", "@channel"), ORIGINAL)
         self.state.events.get_nowait()
         _, (_, _, warning) = self.state.events.get_nowait()
         self.assertIn("Không lấy được text", warning)

@@ -1,12 +1,14 @@
 # X Video Downloader
 
-Ứng dụng Windows tải video từ bài viết X công khai và đăng kèm nội dung lên Telegram. Chỉ tải và đăng nội dung bạn có quyền sử dụng; X có thể yêu cầu đăng nhập hoặc hạn chế truy cập.
+Ứng dụng Windows tải video công khai từ X, Instagram, Threads, YouTube, TikTok và Facebook rồi đăng kèm nội dung lên Telegram. Chỉ tải và đăng nội dung bạn có quyền sử dụng; các nền tảng có thể yêu cầu đăng nhập hoặc hạn chế truy cập.
 
 ## Sử dụng
 
 Các tính năng Telegram, dịch và theo dõi được mô tả dưới đây hiện chỉ có trong mã nguồn; Release v1.0.0 chưa hỗ trợ. Build từ mã nguồn theo hướng dẫn bên dưới để sử dụng chúng.
 
-Mở **Cài đặt** để cấu hình bot và kênh. Trên màn hình chính, dán link bài X, chọn kênh và chế độ nội dung rồi nhấn **Đăng lên Telegram**. Sau khi xử lý thành công, link đã gửi được xóa khỏi ô nhập; nếu có lỗi hoặc bạn đã nhập link khác, ô được giữ nguyên. Video được lưu trên máy; nhấn **Hiện tệp** để chọn tệp cuối trong Explorer. **Chỉ tải video** không cần cấu hình các dịch vụ.
+Mở **Cài đặt** để cấu hình bot và kênh. Trên màn hình chính, dán link bài viết hoặc video, chọn kênh và chế độ nội dung rồi nhấn **Đăng lên Telegram**. Hỗ trợ các link video/bài viết thông dụng, bao gồm YouTube Shorts, TikTok và Facebook Reels; link kênh, trang cá nhân và playlist không được nhận. Link YouTube có playlist chỉ tải video được chọn. Sau khi xử lý thành công, link đã gửi được xóa khỏi ô nhập; nếu có lỗi hoặc bạn đã nhập link khác, ô được giữ nguyên. Video được lưu trên máy; nhấn **Hiện tệp** để chọn tệp cuối trong Explorer. **Chỉ tải video** không cần cấu hình các dịch vụ.
+
+Khả năng tải thực tế tùy thuộc vào video công khai, khu vực, giới hạn truy cập và hỗ trợ của yt-dlp; ứng dụng không hỗ trợ nhập tài khoản/cookie các nền tảng này. FFmpeg được đóng gói để ghép hình và tiếng khi nguồn cung cấp riêng. Nếu nguồn chỉ cung cấp hình không tiếng, ứng dụng sẽ cảnh báo. Với Threads, ứng dụng lấy video và text từ trang nhúng công khai; những bài không cho nhúng hoặc yêu cầu đăng nhập có thể không tải được.
 
 Thư mục tải được chọn trong **Cài đặt** sẽ được ghi nhớ cho các lần mở sau. Nếu thư mục không còn tồn tại, hãy chọn lại thư mục.
 
@@ -18,7 +20,7 @@ Bot API giới hạn tải lên 50 MB mỗi tệp; định dạng không phải 
 
 ## X API và nội dung bài đăng
 
-- **Đăng thủ công không cần OAuth X.** Ứng dụng dùng text do yt-dlp lấy cùng video; text có thể bị rút gọn hoặc mất xuống dòng. Nếu không lấy được text, video vẫn được đăng kèm link nguồn và ứng dụng thông báo. Khi có token X, ứng dụng thử lấy text đầy đủ qua API; nếu API lỗi, ứng dụng vẫn đăng bằng text yt-dlp và báo giới hạn.
+- **Đăng thủ công không cần OAuth X.** Ứng dụng dùng text do yt-dlp lấy cùng video; text có thể bị rút gọn hoặc mất xuống dòng. Nếu không lấy được text, video vẫn được đăng kèm link nguồn và ứng dụng thông báo. Riêng bài X, khi có token X, ứng dụng thử lấy text đầy đủ qua API; nếu API lỗi, ứng dụng vẫn đăng bằng text yt-dlp và báo giới hạn. Token X không được dùng cho các nền tảng khác.
 - Để **theo dõi lượt thích**, tạo ứng dụng trong [X Developer Portal](https://developer.x.com/) và cấp quyền truy cập X API phù hợp. Lấy **OAuth 2.0 user access token** cho tài khoản của bạn theo [hướng dẫn OAuth của X](https://docs.x.com/fundamentals/authentication/oauth-2-0/authorization-code) với `tweet.read`, `users.read` và `like.read`, rồi nhập token trong **Cài đặt**. Không dùng app-only bearer token để theo dõi lượt thích. Ứng dụng không tự lấy hoặc làm mới token; khi hết hạn phải nhập token mới. Quyền endpoint, hạn mức và phí của X có thể áp dụng.
 - Chọn **Dịch sang tiếng Anh** để tự nhận diện ngôn ngữ và dịch trên máy bằng Argos Translate, **Giữ nguyên nội dung** để không dịch, hoặc **Chỉ giữ text tiếng Anh** để bỏ phần text được nhận diện là ngôn ngữ khác. Cả ba chế độ vẫn đăng video và link nguồn. Lựa chọn được lưu trên máy và được cố định khi bắt đầu theo dõi.
 - Dịch không cần tài khoản và không gửi text tới dịch vụ dịch. Lần đầu gặp một ngôn ngữ, ứng dụng cần kết nối mạng để tải gói Argos và tài nguyên tách câu tương ứng; các lần sau dùng dữ liệu đã cài. Nếu chưa có gói, tải lỗi hoặc nhận diện không chắc chắn trong chế độ dịch, ứng dụng báo lỗi và cho thử lại hoặc đổi sang giữ nguyên nội dung. Chế độ chỉ giữ tiếng Anh chọn ngôn ngữ có khả năng cao nhất và bỏ text không thể nhận diện mà không chặn video. Nhận diện và chất lượng dịch không hoàn hảo, đặc biệt với text ngắn hoặc nhiều ngôn ngữ; chế độ chỉ giữ tiếng Anh có thể bỏ hoặc giữ nhầm text.
@@ -27,7 +29,7 @@ Bot API giới hạn tải lên 50 MB mỗi tệp; định dạng không phải 
 
 ## Theo dõi lượt thích
 
-Chọn kênh rồi bật **Tự động đăng lượt thích**. Công tắc hiển thị trạng thái bật/tắt riêng; ứng dụng không tự bật theo dõi khi khởi động lại. Ứng dụng dùng tài khoản ứng với token X, lấy danh sách lượt thích hiện tại làm mốc và chỉ xử lý các bài mới phát hiện sau mốc đó có video đính kèm trực tiếp. Kênh đích được cố định khi bắt đầu theo dõi; tắt và bật lại để đổi kênh. Bài đang xử lý vẫn tiếp tục khi tắt theo dõi. Video và text được xử lý như khi đăng thủ công; các bài chờ được xử lý lần lượt.
+Chọn kênh rồi bật **Tự động đăng lượt thích X**. Công tắc hiển thị trạng thái bật/tắt riêng; ứng dụng không tự bật theo dõi khi khởi động lại. Ứng dụng dùng tài khoản ứng với token X, lấy danh sách lượt thích hiện tại làm mốc và chỉ xử lý các bài mới phát hiện sau mốc đó có video đính kèm trực tiếp. Kênh đích được cố định khi bắt đầu theo dõi; tắt và bật lại để đổi kênh. Bài đang xử lý vẫn tiếp tục khi tắt theo dõi. Video và text được xử lý như khi đăng thủ công; các bài chờ được xử lý lần lượt.
 
 Theo dõi chỉ chạy khi ứng dụng mở, kiểm tra sau mỗi 60 giây **không phải tức thời**, và phụ thuộc dữ liệu X API. Lượt thích rồi bỏ thích giữa hai lần kiểm tra, bài không còn trong kết quả API, và hoạt động khi ứng dụng đóng hoặc theo dõi dừng có thể bị bỏ lỡ. Cùng một bài chỉ được xử lý một lần trong một lần chạy theo dõi. Mỗi lần kiểm tra đọc tối đa 10 trang, 100 bài/trang; nếu API còn trang tiếp theo thì ứng dụng dừng và báo lỗi thay vì âm thầm coi là đã kiểm tra đủ. Nhiều trang có thể tốn hạn mức hoặc phí API. Hàng chờ và trạng thái thử lại chỉ tồn tại khi ứng dụng mở.
 
@@ -56,7 +58,7 @@ Trên Windows, dùng Python 3.13:
 ```powershell
 py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-build.txt
-.\.venv\Scripts\python.exe -m PyInstaller --noconfirm --clean --onedir --windowed --name "X Video Downloader" --icon "assets\app.ico" --add-data "assets\app.ico;assets" --hidden-import pystray._win32 --collect-data langdetect --collect-all argostranslate --collect-all minisbd app.py
+.\.venv\Scripts\python.exe -m PyInstaller --noconfirm --clean --onedir --windowed --name "X Video Downloader" --icon "assets\app.ico" --add-data "assets\app.ico;assets" --hidden-import pystray._win32 --collect-data imageio_ffmpeg --collect-data langdetect --collect-all argostranslate --collect-all minisbd app.py
 ```
 
 Mở `dist\X Video Downloader\X Video Downloader.exe` và giữ nguyên toàn bộ thư mục `dist\X Video Downloader` bên cạnh tệp EXE. Bản dịch ngoại tuyến làm tăng dung lượng đáng kể. Khả năng tải video phụ thuộc vào X và phiên bản yt-dlp.

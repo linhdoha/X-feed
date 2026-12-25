@@ -8,9 +8,10 @@ import tkinter as tk
 from dataclasses import dataclass, replace
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 
 import yt_dlp
+import imageio_ffmpeg
 from yt_dlp.postprocessor.common import PostProcessor
 
 from channel_store import default_path, load_channels, save_channels
@@ -18,6 +19,7 @@ from like_monitor import LikeMonitor, MonitorError, XClient, validate_x_token
 from mode_store import load_folder, load_mode, save_folder, save_mode
 from telegram_upload import TelegramError, send_text, send_video, split_post_text, validate_telegram_settings, validate_telegram_token
 from token_store import TokenStore, TokenStoreError
+from threads_extractor import ThreadsEmbedIE
 from tray import ICON_PATH, SystemTray
 from translator import ENGLISH_ONLY, ORIGINAL, TRANSLATE, TranslationError, process_post_text
 
@@ -54,16 +56,61 @@ def normalize_url(text):
         host = (url.hostname or "").lower()
         if (
             url.scheme.lower() not in ("http", "https")
-            or host not in ("x.com", "www.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com")
-            or url.username
-            or url.password
+            or url.username is not None
+            or url.password is not None
             or url.port is not None
-            or not re.fullmatch(r"/(?:[A-Za-z0-9_]+|i/web)/status/\d+(?:/video/\d+)?/?", url.path)
         ):
             raise ValueError
+        path = url.path.rstrip("/")
+        query = ""
+        if host in ("x.com", "www.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com"):
+            valid = re.fullmatch(r"/(?:[A-Za-z0-9_]+|i/web)/status/\d+(?:/video/\d+)?", path)
+        elif host in ("instagram.com", "www.instagram.com"):
+            valid = re.fullmatch(r"/(?:[A-Za-z0-9._]+/)?(?:p|reels?|tv)/[A-Za-z0-9_-]+", path)
+            valid = valid or re.fullmatch(r"/share/(?:p|reel)/[A-Za-z0-9_-]+", path)
+        elif host in ("threads.net", "www.threads.net", "threads.com", "www.threads.com"):
+            valid = re.fullmatch(r"/(?:@[A-Za-z0-9._]+/post|t)/[A-Za-z0-9_-]+", path)
+        elif host in ("youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"):
+            if path == "/watch":
+                ids = parse_qs(url.query).get("v", [])
+                valid = len(ids) == 1 and re.fullmatch(r"[A-Za-z0-9_-]{11}", ids[0])
+                if valid:
+                    query = urlencode({"v": ids[0]})
+            else:
+                valid = re.fullmatch(r"/(?:shorts|live|embed)/[A-Za-z0-9_-]{11}", path)
+        elif host in ("youtu.be", "www.youtu.be"):
+            valid = re.fullmatch(r"/[A-Za-z0-9_-]{11}", path)
+        elif host in ("tiktok.com", "www.tiktok.com", "m.tiktok.com"):
+            valid = re.fullmatch(r"/@[A-Za-z0-9._-]+/video/\d+", path)
+            valid = valid or re.fullmatch(r"/(?:t/[A-Za-z0-9]+|(?:share|embed)/video/\d+)", path)
+            host = "www.tiktok.com"
+        elif host in ("vm.tiktok.com", "vt.tiktok.com"):
+            valid = re.fullmatch(r"/[A-Za-z0-9]+", path)
+        elif host in ("facebook.com", "www.facebook.com", "m.facebook.com", "mobile.facebook.com", "web.facebook.com"):
+            valid = re.fullmatch(r"/(?:reel/\d+|[^/]+/videos/(?:[^/]+/)?\d+|[^/]+/posts/(?:\d+|pfbid[A-Za-z0-9]+)|groups/[^/]+/(?:posts|permalink)/(?:\d+|pfbid[A-Za-z0-9]+)|share/(?:[vpr]/)?[A-Za-z0-9]+)", path)
+            if path in ("/watch", "/video.php", "/video/video.php", "/story.php", "/permalink.php"):
+                params = parse_qs(url.query)
+                key = "story_fbid" if path in ("/story.php", "/permalink.php") else "v"
+                ids = params.get(key, [])
+                valid = len(ids) == 1 and re.fullmatch(r"(?:\d+|pfbid[A-Za-z0-9]+)", ids[0])
+                if valid:
+                    kept = [(key, ids[0])]
+                    if key == "story_fbid" and len(params.get("id", [])) == 1 and re.fullmatch(r"\d+", params["id"][0]):
+                        kept.append(("id", params["id"][0]))
+                    query = urlencode(kept)
+        elif host == "fb.watch":
+            valid = re.fullmatch(r"/[A-Za-z0-9_-]+", path)
+        else:
+            valid = False
+        if not valid:
+            raise ValueError
     except ValueError:
-        raise ValueError("Hãy dán link bài viết X hợp lệ, ví dụ https://x.com/ten/status/123.") from None
-    return urlunsplit(("https", host, url.path.rstrip("/"), "", ""))
+        raise ValueError("Hãy dán link bài viết hoặc video hợp lệ từ X, Instagram, Threads, YouTube, TikTok hoặc Facebook.") from None
+    return urlunsplit(("https", host, path, query, ""))
+
+
+def is_x_url(url):
+    return urlsplit(url).hostname in ("x.com", "www.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com")
 
 
 class QuietLogger:
@@ -119,7 +166,7 @@ class App(tk.Tk):
         self.url = tk.StringVar()
         self.folder = tk.StringVar(value=str(Path.home() / "Downloads"))
         self.status = tk.StringVar(value="Sẵn sàng đăng video.")
-        self.detail = tk.StringVar(value="Dán link bài viết X để bắt đầu.")
+        self.detail = tk.StringVar(value="Dán link bài viết hoặc video để bắt đầu.")
         self.progress_value = tk.DoubleVar(value=0)
         self.telegram_token = tk.StringVar()
         self.telegram_channel = tk.StringVar()
@@ -226,8 +273,8 @@ class App(tk.Tk):
         self.settings_button = tk.Button(header, text="Cài đặt", command=self.open_settings, bg=BG, fg=BLUE, relief="flat", cursor="hand2")
         self.settings_button.pack(side="right")
 
-        tk.Label(shell, text="Đăng video từ X.", font=("Segoe UI", 25, "bold"), fg=INK, bg=BG, anchor="w").pack(fill="x", pady=(16, 2))
-        tk.Label(shell, text="Dán link, chọn kênh và đăng cùng nội dung bài viết.", fg=MUTED, bg=BG, anchor="w").pack(fill="x", pady=(0, 12))
+        tk.Label(shell, text="Đăng video lên Telegram.", font=("Segoe UI", 25, "bold"), fg=INK, bg=BG, anchor="w").pack(fill="x", pady=(16, 2))
+        tk.Label(shell, text="X, Instagram, YouTube, TikTok, Facebook; Threads thử nghiệm", fg=MUTED, bg=BG, anchor="w").pack(fill="x", pady=(0, 12))
 
         tk.Label(shell, text="Link bài viết", font=("Segoe UI", 10, "bold"), fg=INK, bg=BG, anchor="w").pack(fill="x", pady=(0, 6))
         row = tk.Frame(shell, bg=BG)
@@ -306,7 +353,7 @@ class App(tk.Tk):
         self.download_only_button.pack(side="right")
         monitor_row = tk.Frame(shell, bg=BG)
         monitor_row.pack(fill="x", pady=(3, 0))
-        tk.Label(monitor_row, text="Tự động đăng lượt thích", font=("Segoe UI", 10, "bold"), fg=INK, bg=BG).pack(side="left")
+        tk.Label(monitor_row, text="Tự động đăng lượt thích X", font=("Segoe UI", 10, "bold"), fg=INK, bg=BG).pack(side="left")
         self.monitor_button = tk.Checkbutton(monitor_row, text="Tắt", variable=self.monitor_enabled, command=self.toggle_monitor,
                                              indicatoron=False, width=8, bg=WHITE, fg=INK, selectcolor=BLUE,
                                              activebackground="#e7edf5", relief="solid", bd=1, cursor="hand2")
@@ -670,7 +717,7 @@ class App(tk.Tk):
             self.entry.focus_set()
         except tk.TclError:
             self.status.set("Không tìm thấy link trong clipboard.")
-            self.detail.set("Hãy sao chép link bài viết X rồi thử lại.")
+            self.detail.set("Hãy sao chép link bài viết hoặc video rồi thử lại.")
 
     def choose_folder(self):
         path = filedialog.askdirectory(initialdir=self.folder.get(), title="Chọn thư mục lưu video")
@@ -754,8 +801,8 @@ class App(tk.Tk):
         self.reveal_button.config(state="disabled")
         self._begin()
         self.download_button.config(state="disabled", text="Đang xử lý…")
-        self.status.set("Đang lấy video từ X…")
-        self.detail.set("Vui lòng đợi. Tốc độ phụ thuộc vào kết nối và X.")
+        self.status.set("Đang lấy video…")
+        self.detail.set("Vui lòng đợi. Tốc độ phụ thuộc vào kết nối và nguồn video.")
         self.progress_value.set(0)
         threading.Thread(target=self._download, args=(url, folder, telegram, mode, None, x_token), daemon=True).start()
 
@@ -834,19 +881,24 @@ class App(tk.Tk):
 
         options = {
             "outtmpl": str(folder / "%(uploader,channel|X)s_%(id)s.%(ext)s"),
-            "format": "best[ext=mp4]/best",
+            "format": "best[ext=mp4]/best/bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio",
             "windowsfilenames": True,
             "restrictfilenames": False,
             "progress_hooks": [hook],
             "logger": QuietLogger(),
-            "noplaylist": False,
+            "noplaylist": urlsplit(url).hostname in ("youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be", "www.youtu.be"),
             "socket_timeout": 20,
             "retries": 3,
         }
         try:
+            options["ffmpeg_location"] = imageio_ffmpeg.get_ffmpeg_exe()
             with yt_dlp.YoutubeDL(options) as downloader:
                 downloader.add_post_processor(RecordFile(downloader, completed), when="after_move")
-                info = downloader.extract_info(url, download=True)
+                if urlsplit(url).hostname in ("threads.net", "www.threads.net", "threads.com", "www.threads.com"):
+                    downloader.add_info_extractor(ThreadsEmbedIE(downloader))
+                    info = downloader.extract_info(url, download=True, ie_key=ThreadsEmbedIE.ie_key())
+                else:
+                    info = downloader.extract_info(url, download=True)
             if not isinstance(info, dict):
                 raise RuntimeError("Không lấy được thông tin bài viết.")
             if not completed:
@@ -858,26 +910,34 @@ class App(tk.Tk):
             self.events.put(("error", str(exc)))
             return
 
+        entries = info.get("entries")
+        videos = [entry for entry in entries if isinstance(entry, dict)] if isinstance(entries, list) else [info]
+        audio_warning = ("Nguồn không cung cấp âm thanh cho một hoặc nhiều video."
+                         if any(entry.get("acodec") == "none" for entry in videos) else None)
         if telegram:
             text = text_override
-            warning = None
+            warning = audio_warning
             if text is None:
                 description = info.get("description")
+                if not description and isinstance(info.get("entries"), list):
+                    description = next((entry.get("description") for entry in info["entries"]
+                                        if isinstance(entry, dict) and entry.get("description")), None)
                 text = description if isinstance(description, str) else ""
-                warning = ("Text lấy từ X có thể bị rút gọn hoặc mất xuống dòng."
-                           if isinstance(description, str)
-                           else "Không lấy được text; video chỉ kèm link bài gốc.")
-                if x_token:
+                text_warning = ("Text từ nguồn có thể bị rút gọn hoặc mất xuống dòng."
+                                if text.strip()
+                                else "Không lấy được text; video chỉ kèm link bài gốc.")
+                if x_token and is_x_url(url):
                     try:
                         post_id = re.search(r"/status/(\d+)", url).group(1)
                         text = XClient(x_token).post_text(post_id)
-                        warning = None
+                        text_warning = None
                     except (MonitorError, ValueError) as exc:
-                        warning = f"Không lấy được text qua X API: {exc} {warning}"
+                        text_warning = f"Không lấy được text qua X API: {exc} {text_warning}"
+                warning = " ".join(part for part in (audio_warning, text_warning) if part) or None
             self._upload(PostRetry(tuple(completed), 0, url, telegram[1], text, mode=mode,
                                    text_warning=warning), telegram[0])
         else:
-            self.events.put(("done", (completed, False, None)))
+            self.events.put(("done", (completed, False, audio_warning)))
 
     def _upload(self, retry, token):
         self.events.put(("uploading", retry.paths))
@@ -938,7 +998,7 @@ class App(tk.Tk):
                         self.detail.set(self.monitor_failure)
                     if warning:
                         if not self.monitor_failure:
-                            self.status.set("Đã đăng; lưu ý nội dung bài viết.")
+                            self.status.set("Đã đăng; có lưu ý." if posted else "Đã tải; có lưu ý.")
                         self.detail.set(warning + " " + self.detail.get())
                     self.reveal_button.config(state="normal")
                     self._finish()
@@ -965,7 +1025,7 @@ class App(tk.Tk):
                         self.active_like = None
                         self._stop_monitor()
                     self.status.set("Không tải được video.")
-                    self.detail.set(("Đã dừng theo dõi; khởi động lại để thử bài đang chờ. " if was_like else "") + "Kiểm tra link và quyền truy cập. X có thể yêu cầu đăng nhập hoặc hạn chế truy cập. Chi tiết: " + value)
+                    self.detail.set(("Đã dừng theo dõi; khởi động lại để thử bài đang chờ. " if was_like else "") + "Kiểm tra link và quyền truy cập. Nguồn video có thể yêu cầu đăng nhập hoặc hạn chế truy cập. Chi tiết: " + value)
                     if was_like:
                         self._notify_background_error()
                     self._finish()
