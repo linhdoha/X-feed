@@ -8,6 +8,8 @@ Các tính năng Telegram, dịch và theo dõi được mô tả dưới đây 
 
 Mở **Cài đặt** để cấu hình bot, kênh và X API. Trên màn hình chính, dán link bài X, chọn kênh và chế độ nội dung rồi nhấn **Đăng lên Telegram**. Video được lưu trên máy; nhấn **Hiện tệp** để chọn tệp cuối trong Explorer. **Chỉ tải video** không cần cấu hình các dịch vụ.
 
+Thư mục tải được chọn trong **Cài đặt** sẽ được ghi nhớ cho các lần mở sau. Nếu thư mục không còn tồn tại, hãy chọn lại thư mục.
+
 ## Cấu hình Telegram
 
 Tạo bot với [@BotFather](https://t.me/BotFather), thêm bot làm quản trị viên kênh với quyền đăng bài. Trong **Cài đặt**, nhập token bot và nhấn **Quản lý kênh** để thêm, sửa hoặc xóa các kênh theo tên gợi nhớ và `@tên_kênh` công khai hoặc ID kênh riêng tư (ví dụ `-100...`). Danh sách kênh được lưu tại `%LOCALAPPDATA%\X Video Downloader\channels.json`.

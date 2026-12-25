@@ -192,6 +192,53 @@ class TelegramUiTests(unittest.TestCase):
         self.window.update()
         self.assertEqual(self.window._content_mode(), ORIGINAL)
 
+    def test_selected_folder_survives_restart_and_mode_changes(self):
+        self.window.mode_entry.current(1)
+        self.window.save_content_mode()
+        with patch("app.filedialog.askdirectory", return_value=self.temp.name):
+            self.window.choose_folder()
+        self.cleanup_window()
+        self.window = self.make_window()
+        self.assertEqual(self.window.folder.get(), self.temp.name)
+        self.assertEqual(self.window._content_mode(), ORIGINAL)
+        self.window.mode_entry.current(2)
+        self.window.save_content_mode()
+        self.cleanup_window()
+        self.window = self.make_window()
+        self.assertEqual(self.window.folder.get(), self.temp.name)
+        self.assertEqual(self.window._content_mode(), ENGLISH_ONLY)
+
+    def test_cancel_or_save_failure_does_not_change_folder(self):
+        previous = self.window.folder.get()
+        with patch("app.filedialog.askdirectory", return_value=""):
+            self.window.choose_folder()
+        self.assertEqual(self.window.folder.get(), previous)
+        with patch("app.filedialog.askdirectory", return_value=self.temp.name), \
+             patch("app.save_folder", side_effect=OSError("disk error")):
+            self.window.choose_folder()
+        self.assertEqual(self.window.folder.get(), previous)
+        self.assertIn("disk error", self.window.detail.get())
+
+    def test_missing_saved_folder_is_reported(self):
+        missing = str(Path(self.temp.name) / "missing")
+        with patch("app.filedialog.askdirectory", return_value=missing):
+            self.window.choose_folder()
+        self.cleanup_window()
+        self.window = self.make_window()
+        self.assertEqual(self.window.folder.get(), missing)
+        self.assertIn("không tồn tại", self.window.detail.get())
+
+    def test_invalid_saved_folder_can_be_replaced(self):
+        self.cleanup_window()
+        (self.channel_path.parent / "download-folder.json").write_text("{", encoding="utf-8")
+        self.window = self.make_window()
+        self.assertIn("không hợp lệ", self.window.detail.get())
+        with patch("app.filedialog.askdirectory", return_value=self.temp.name):
+            self.window.choose_folder()
+        self.cleanup_window()
+        self.window = self.make_window()
+        self.assertEqual(self.window.folder.get(), self.temp.name)
+
     def test_invalid_saved_mode_requires_user_to_select_again(self):
         self.cleanup_window()
         (self.channel_path.parent / "settings.json").write_text('{"version":1,"mode":"invalid"}', encoding="utf-8")

@@ -14,7 +14,7 @@ from yt_dlp.postprocessor.common import PostProcessor
 
 from channel_store import default_path, load_channels, save_channels
 from like_monitor import LikeMonitor, XClient, validate_x_token
-from mode_store import load_mode, save_mode
+from mode_store import load_folder, load_mode, save_folder, save_mode
 from telegram_upload import TelegramError, send_text, send_video, split_post_text, validate_telegram_settings, validate_telegram_token
 from token_store import TokenStore, TokenStoreError
 from translator import ENGLISH_ONLY, ORIGINAL, TRANSLATE, TranslationError, process_post_text
@@ -144,6 +144,18 @@ class App(tk.Tk):
         except (OSError, ValueError) as exc:
             self.channel_load_error = str(exc)
         self.mode_path = self.channel_path.with_name("settings.json") if self.channel_path else None
+        self.folder_path = self.channel_path.with_name("download-folder.json") if self.channel_path else None
+        self.folder_load_error = None
+        try:
+            if self.folder_path is None:
+                raise OSError("Không tìm thấy thư mục cài đặt.")
+            saved_folder = load_folder(self.folder_path)
+            if saved_folder is not None:
+                self.folder.set(saved_folder)
+                if not Path(saved_folder).is_dir():
+                    self.folder_load_error = "Thư mục tải đã lưu không tồn tại. Hãy chọn lại thư mục."
+        except (OSError, ValueError) as exc:
+            self.folder_load_error = str(exc)
         self.mode_error = None
         try:
             if self.mode_path is None:
@@ -171,6 +183,12 @@ class App(tk.Tk):
         if self.x_token_load_error:
             self.status.set("Không đọc được token X.")
             self.detail.set(self.x_token_load_error)
+        if self.folder_load_error:
+            if self.channel_load_error or self.token_load_error or self.mode_error or self.x_token_load_error:
+                self.detail.set(self.detail.get() + " " + self.folder_load_error)
+            else:
+                self.status.set("Không dùng được thư mục tải đã lưu.")
+                self.detail.set(self.folder_load_error)
         self.after(100, self._drain)
 
     def _build(self):
@@ -582,7 +600,18 @@ class App(tk.Tk):
     def choose_folder(self):
         path = filedialog.askdirectory(initialdir=self.folder.get(), title="Chọn thư mục lưu video")
         if path:
+            try:
+                if self.folder_path is None:
+                    raise OSError("Không tìm thấy thư mục cài đặt.")
+                save_folder(self.folder_path, path)
+            except (OSError, ValueError) as exc:
+                self.status.set("Không lưu được thư mục tải.")
+                self.detail.set(str(exc))
+                return
             self.folder.set(path)
+            self.folder_load_error = None
+            self.status.set("Đã lưu thư mục tải.")
+            self.detail.set(path)
 
     def open_folder(self):
         try:
