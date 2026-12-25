@@ -1,4 +1,5 @@
 import os
+import ctypes
 import queue
 import re
 import subprocess
@@ -17,6 +18,7 @@ from like_monitor import LikeMonitor, MonitorError, XClient, validate_x_token
 from mode_store import load_folder, load_mode, save_folder, save_mode
 from telegram_upload import TelegramError, send_text, send_video, split_post_text, validate_telegram_settings, validate_telegram_token
 from token_store import TokenStore, TokenStoreError
+from tray import ICON_PATH, SystemTray
 from translator import ENGLISH_ONLY, ORIGINAL, TRANSLATE, TranslationError, process_post_text
 
 
@@ -88,9 +90,12 @@ class RecordFile(PostProcessor):
 
 
 class App(tk.Tk):
-    def __init__(self, channel_path=None, token_store=None, x_token_store=None):
+    def __init__(self, channel_path=None, token_store=None, x_token_store=None, tray_factory=SystemTray):
+        if os.name == "nt":
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("XVideoDownloader.Desktop")
         super().__init__()
         self.title("X Video Downloader")
+        self.iconbitmap(default=str(ICON_PATH))
         self.configure(bg=BG)
         self.geometry("680x640")
         self.minsize(610, 620)
@@ -106,6 +111,11 @@ class App(tk.Tk):
         self.monitor_settings = None
         self.like_queue = []
         self.active_like = None
+        self.active_input = None
+        self.tray = None
+        self.tray_ready = False
+        self.hidden_settings = False
+        self.hidden_channel_manager = False
         self.url = tk.StringVar()
         self.folder = tk.StringVar(value=str(Path.home() / "Downloads"))
         self.status = tk.StringVar(value="Sẵn sàng đăng video.")
@@ -166,6 +176,8 @@ class App(tk.Tk):
             self.mode_error = str(exc)
             mode = TRANSLATE
         self.content_mode = tk.StringVar(value=MODE_LABELS[mode])
+        self.monitor_enabled = tk.BooleanVar(value=False)
+        self.monitor_status = tk.StringVar(value="Đang tắt")
         self._build()
         self.protocol("WM_DELETE_WINDOW", self.close)
         self._refresh_channels()
@@ -190,6 +202,13 @@ class App(tk.Tk):
             else:
                 self.status.set("Không dùng được thư mục tải đã lưu.")
                 self.detail.set(self.folder_load_error)
+        try:
+            self.tray = tray_factory(self.events)
+            self.tray.start()
+        except (OSError, RuntimeError) as exc:
+            self.tray = None
+            self.status.set("Không khởi động được khay hệ thống.")
+            self.detail.set(f"{exc} Đóng cửa sổ sẽ thoát ứng dụng.")
         self.after(100, self._drain)
 
     def _build(self):
@@ -285,8 +304,14 @@ class App(tk.Tk):
         actions.pack(fill="x", pady=(4, 0))
         self.download_only_button = tk.Button(actions, text="Chỉ tải video", command=lambda: self.start(download_only=True), bg=BG, fg=BLUE, relief="flat", cursor="hand2")
         self.download_only_button.pack(side="right")
-        self.monitor_button = tk.Button(actions, text="Bắt đầu theo dõi lượt thích", command=self.toggle_monitor, bg=BG, fg=BLUE, relief="flat", cursor="hand2")
-        self.monitor_button.pack(side="left")
+        monitor_row = tk.Frame(shell, bg=BG)
+        monitor_row.pack(fill="x", pady=(3, 0))
+        tk.Label(monitor_row, text="Tự động đăng lượt thích", font=("Segoe UI", 10, "bold"), fg=INK, bg=BG).pack(side="left")
+        self.monitor_button = tk.Checkbutton(monitor_row, text="Tắt", variable=self.monitor_enabled, command=self.toggle_monitor,
+                                             indicatoron=False, width=8, bg=WHITE, fg=INK, selectcolor=BLUE,
+                                             activebackground="#e7edf5", relief="solid", bd=1, cursor="hand2")
+        self.monitor_button.pack(side="right")
+        tk.Label(monitor_row, textvariable=self.monitor_status, fg=MUTED, bg=BG).pack(side="right", padx=(0, 10))
 
         section = tk.Frame(shell, bg=WHITE, padx=16, pady=12)
         section.pack(fill="x", pady=(12, 0))
@@ -311,14 +336,49 @@ class App(tk.Tk):
         self.settings.lift()
 
     def close(self):
-        if (self.busy or self.post_retry is not None or self.like_queue) and not messagebox.askyesno(
+        if self.tray_ready:
+            self.hidden_settings = self.settings.state() != "withdrawn"
+            self.hidden_channel_manager = (
+                self.channel_manager is not None
+                and self.channel_manager.winfo_exists()
+                and self.channel_manager.state() != "withdrawn"
+            )
+            if self.hidden_channel_manager:
+                self.channel_manager.withdraw()
+            self.settings.withdraw()
+            self.withdraw()
+            return
+        self.exit_app()
+
+    def show_window(self):
+        self.deiconify()
+        self.lift()
+        if self.hidden_settings:
+            self.settings.deiconify()
+            self.hidden_settings = False
+        if self.hidden_channel_manager and self.channel_manager is not None and self.channel_manager.winfo_exists():
+            self.channel_manager.deiconify()
+            self.hidden_channel_manager = False
+
+    def exit_app(self):
+        if (self.monitor_running or self.busy or self.post_retry is not None or self.like_queue) and not messagebox.askyesno(
             "Thoát ứng dụng?",
-            "Tiến trình hiện tại và các bài chưa đăng chỉ được giữ khi ứng dụng còn mở. Vẫn thoát?",
+            "Theo dõi sẽ dừng; tiến trình và các bài chưa đăng chỉ được giữ khi ứng dụng còn chạy. Vẫn thoát?",
             parent=self,
         ):
-            return
+            return False
         self._stop_monitor()
+        if self.tray is not None:
+            self.tray.stop()
         self.destroy()
+        return True
+
+    def _notify_background_error(self):
+        if self.tray_ready and not self.winfo_viewable():
+            try:
+                self.tray.notify("Đã dừng xử lý tự động. Mở ứng dụng để kiểm tra.")
+            except (OSError, RuntimeError) as exc:
+                self.detail.set(self.detail.get() + f" Không hiển thị được thông báo: {exc}")
 
     def _save_token_if_changed(self, token):
         if token != self.saved_token:
@@ -381,9 +441,11 @@ class App(tk.Tk):
             self.detail.set("Các bài đang chờ chỉ được giữ khi ứng dụng còn mở.")
             return
         if self.monitor is not None:
+            self._update_monitor_switch()
             self.status.set("Đang dừng theo dõi; vui lòng đợi.")
             return
         if self.busy or self.post_retry is not None:
+            self._update_monitor_switch()
             self.status.set("Hãy hoàn tất hoặc xử lý lần đăng hiện tại trước.")
             return
         try:
@@ -402,6 +464,7 @@ class App(tk.Tk):
             if x_token != self.saved_x_token:
                 self.saved_x_token = self.x_token_store.save(x_token)
         except (ValueError, TokenStoreError) as exc:
+            self._update_monitor_switch()
             self.status.set("Chưa thể theo dõi lượt thích.")
             self.detail.set(str(exc))
             return
@@ -410,7 +473,8 @@ class App(tk.Tk):
         self.monitor_running = True
         self.monitor_ready = False
         self.monitor_failure = None
-        self.monitor_button.config(text="Dừng theo dõi lượt thích")
+        self._update_monitor_switch()
+        self.monitor_status.set("Đang kết nối")
         self.status.set("Đang kết nối API X…")
         self.detail.set(f"Bài mới có video sẽ được đăng tới {telegram[1]}.")
         self.monitor.start()
@@ -420,7 +484,13 @@ class App(tk.Tk):
         self.monitor_ready = False
         if self.monitor is not None:
             self.monitor.stop()
-        self.monitor_button.config(text="Bắt đầu theo dõi lượt thích")
+        self._update_monitor_switch()
+        self.monitor_status.set("Đang tắt")
+
+    def _update_monitor_switch(self):
+        self.monitor_enabled.set(self.monitor_running)
+        self.monitor_button.config(text="Bật" if self.monitor_running else "Tắt",
+                                   fg=WHITE if self.monitor_running else INK)
 
     def _start_queued_like(self):
         if not self.monitor_running or not self.monitor_ready or self.busy or self.post_retry is not None or not self.like_queue:
@@ -435,8 +505,10 @@ class App(tk.Tk):
             self._stop_monitor()
             self.status.set("Đã dừng theo dõi; chưa thể xử lý bài đang chờ.")
             self.detail.set(str(exc))
+            self._notify_background_error()
             return
         self.active_like = self.like_queue.pop(0)
+        self.active_input = None
         self.download_only = False
         self.last_file = None
         self.reveal_button.config(state="disabled")
@@ -638,7 +710,8 @@ class App(tk.Tk):
         if self.busy:
             return
         try:
-            url = normalize_url(self.url.get())
+            input_url = self.url.get()
+            url = normalize_url(input_url)
             folder = Path(self.folder.get())
             if not folder.is_dir():
                 raise ValueError("Thư mục lưu không tồn tại. Hãy chọn lại thư mục.")
@@ -674,6 +747,7 @@ class App(tk.Tk):
                 return
         self.post_retry = None
         self.active_like = None
+        self.active_input = input_url
         self.download_only = download_only
         self.retry_button.pack_forget()
         self.last_file = None
@@ -849,6 +923,9 @@ class App(tk.Tk):
                     self.reveal_button.config(state="normal")
                 elif kind == "done":
                     completed, posted, warning = value
+                    if self.active_input is not None and self.url.get() == self.active_input:
+                        self.url.set("")
+                    self.active_input = None
                     self.post_retry = None
                     self.active_like = None
                     self.retry_button.pack_forget()
@@ -877,6 +954,8 @@ class App(tk.Tk):
                     self.detail.set(f"Đã đăng {retry.sent}/{len(retry.paths)} video tới {retry.channel}. Tệp cuối: {self.last_file}. {message}")
                     if retry.text_warning:
                         self.detail.set(self.detail.get() + " " + retry.text_warning)
+                    if self.active_like is not None:
+                        self._notify_background_error()
                     self._finish()
                     self.retry_button.pack(side="right", padx=(8, 0))
                 elif kind == "error":
@@ -887,12 +966,16 @@ class App(tk.Tk):
                         self._stop_monitor()
                     self.status.set("Không tải được video.")
                     self.detail.set(("Đã dừng theo dõi; khởi động lại để thử bài đang chờ. " if was_like else "") + "Kiểm tra link và quyền truy cập. X có thể yêu cầu đăng nhập hoặc hạn chế truy cập. Chi tiết: " + value)
+                    if was_like:
+                        self._notify_background_error()
                     self._finish()
                     self.download_button.config(text="Thử tải lại" if self.download_only else "Thử đăng lại")
                 elif kind == "monitor_ready" and value is self.monitor and self.monitor_running:
                     self.monitor_ready = True
-                    self.status.set("Đang theo dõi lượt thích X.")
-                    self.detail.set("Kiểm tra mỗi 60 giây; chỉ xử lý lượt thích mới sau khi bắt đầu.")
+                    self.monitor_status.set("Đang theo dõi")
+                    if not self.busy:
+                        self.status.set("Đang theo dõi lượt thích X.")
+                        self.detail.set("Kiểm tra mỗi 60 giây; chỉ xử lý lượt thích mới sau khi bắt đầu.")
                 elif kind == "monitor_post":
                     monitor, post = value
                     if (monitor is self.monitor
@@ -904,10 +987,24 @@ class App(tk.Tk):
                     if monitor is self.monitor and self.monitor_running:
                         self._stop_monitor()
                         self.monitor_failure = message
+                        self.monitor_status.set("Đã dừng do lỗi")
                         self.status.set("Không thể theo dõi lượt thích X.")
                         self.detail.set(message)
+                        self._notify_background_error()
                 elif kind == "monitor_stopped" and value is self.monitor:
                     self.monitor = None
+                elif kind == "tray_ready":
+                    self.tray_ready = True
+                elif kind == "tray_error":
+                    self.tray_ready = False
+                    self.status.set("Không khởi động được khay hệ thống.")
+                    self.detail.set(value + " Đóng cửa sổ sẽ thoát ứng dụng.")
+                elif kind == "tray_show":
+                    self.show_window()
+                elif kind == "tray_exit":
+                    self.show_window()
+                    if self.exit_app():
+                        return
         except queue.Empty:
             pass
         self._start_queued_like()

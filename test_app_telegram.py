@@ -48,6 +48,22 @@ class FakeTokenStore:
         self.token = None
 
 
+class FakeTray:
+    def __init__(self, events):
+        self.events = events
+        self.stopped = False
+        self.notifications = []
+
+    def start(self):
+        self.events.put(("tray_ready", None))
+
+    def stop(self):
+        self.stopped = True
+
+    def notify(self, message):
+        self.notifications.append(message)
+
+
 class DownloadTelegramTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -196,7 +212,8 @@ class TelegramUiTests(unittest.TestCase):
         self.window.update()
 
     def make_window(self):
-        return app.App(channel_path=self.channel_path, token_store=self.token_store, x_token_store=self.x_store)
+        return app.App(channel_path=self.channel_path, token_store=self.token_store, x_token_store=self.x_store,
+                       tray_factory=FakeTray)
 
     def cleanup_window(self):
         for callback in self.window.tk.call("after", "info"):
@@ -429,12 +446,141 @@ class TelegramUiTests(unittest.TestCase):
         with patch("app.LikeMonitor") as monitor:
             self.window.toggle_monitor()
         monitor.assert_not_called()
+        self.assertFalse(self.window.monitor_enabled.get())
         self.assertIn("đăng thủ công", self.window.detail.get())
         with patch("app.threading.Thread") as thread, patch.object(self.x_store, "save") as save_x:
             self.window.start()
         thread.assert_called_once()
         save_x.assert_not_called()
         self.assertEqual(thread.call_args.kwargs["args"][-1], "")
+
+    def test_completed_manual_download_clears_only_the_submitted_link(self):
+        first = "https://x.com/u/status/1"
+        second = "https://x.com/u/status/2"
+        self.window.folder.set(self.temp.name)
+        self.window.url.set(first)
+        with patch("app.threading.Thread"):
+            self.window.start(download_only=True)
+        self.window.events.put(("done", ((Path(self.temp.name) / "video.mp4",), False, None)))
+        self.window._drain()
+        self.assertEqual(self.window.url.get(), "")
+        self.window.url.set(first)
+        with patch("app.threading.Thread"):
+            self.window.start(download_only=True)
+        self.window.url.set(second)
+        self.window.events.put(("done", ((Path(self.temp.name) / "video.mp4",), False, None)))
+        self.window._drain()
+        self.assertEqual(self.window.url.get(), second)
+
+    def test_failed_or_automatic_download_does_not_clear_manual_link(self):
+        url = "https://x.com/u/status/1"
+        self.window.folder.set(self.temp.name)
+        self.window.url.set(url)
+        with patch("app.threading.Thread"):
+            self.window.start(download_only=True)
+        self.window.events.put(("error", "Download failed"))
+        self.window._drain()
+        self.assertEqual(self.window.url.get(), url)
+        self.window.active_input = None
+        self.window.active_like = (LikedPost("2", "text", True), ("@channel", ORIGINAL))
+        self.window.events.put(("done", ((Path(self.temp.name) / "video.mp4",), True, None)))
+        self.window._drain()
+        self.assertEqual(self.window.url.get(), url)
+
+    def test_successful_retry_clears_original_manual_link(self):
+        url = "https://x.com/u/status/1"
+        path = Path(self.temp.name) / "video.mp4"
+        path.write_bytes(b"video")
+        self.window.folder.set(self.temp.name)
+        self.window.channels = save_channels(self.channel_path, [{"name": "Channel", "id": "@channel"}])
+        self.window._refresh_channels("@channel")
+        self.window.telegram_token.set("123:fake")
+        self.window.url.set(url)
+        with patch("app.threading.Thread"):
+            self.window.start()
+        retry = app.PostRetry((path,), 0, url, "@channel")
+        self.window.events.put(("telegram_error", (retry, "upload failed")))
+        self.window._drain()
+        self.assertEqual(self.window.url.get(), url)
+        with patch("app.messagebox.askyesno", return_value=True), patch("app.threading.Thread"):
+            self.window.retry_post()
+        self.window.events.put(("done", ((path,), True, None)))
+        self.window._drain()
+        self.assertEqual(self.window.url.get(), "")
+
+    def test_closing_hides_to_tray_without_stopping_monitor(self):
+        self.window._drain()
+        monitor = self.window.monitor = unittest.mock.Mock()
+        self.window.monitor_running = True
+        self.window.close()
+        self.window.update()
+        self.assertEqual(self.window.state(), "withdrawn")
+        monitor.stop.assert_not_called()
+        self.window.events.put(("tray_show", None))
+        self.window._drain()
+        self.window.update()
+        self.assertNotEqual(self.window.state(), "withdrawn")
+        self.window.monitor_running = False
+        self.window.monitor = None
+
+    def test_monitor_toggle_starts_and_stops_explicitly(self):
+        self.window.channels = save_channels(self.channel_path, [{"name": "Channel", "id": "@channel"}])
+        self.window._refresh_channels("@channel")
+        self.window.telegram_token.set("123:fake")
+        self.window.folder.set(self.temp.name)
+        with patch("app.LikeMonitor") as factory:
+            self.window.toggle_monitor()
+            self.assertTrue(self.window.monitor_enabled.get())
+            self.assertEqual(self.window.monitor_status.get(), "Đang kết nối")
+            self.window.toggle_monitor()
+        factory.return_value.stop.assert_called_once()
+        self.assertFalse(self.window.monitor_enabled.get())
+        self.assertEqual(self.window.monitor_status.get(), "Đang tắt")
+
+    def test_closing_when_tray_is_unavailable_does_not_hide_app(self):
+        self.window.tray_ready = False
+        with patch.object(self.window, "destroy") as destroy:
+            self.window.close()
+        destroy.assert_called_once()
+        self.assertTrue(self.window.tray.stopped)
+
+    def test_tray_restore_preserves_open_settings_and_channel_dialog(self):
+        self.window._drain()
+        self.window.open_settings()
+        self.window.manage_channels()
+        self.window.update()
+        self.window.close()
+        self.window.update()
+        self.assertEqual(self.window.settings.state(), "withdrawn")
+        self.assertEqual(self.window.channel_manager.state(), "withdrawn")
+        self.window.show_window()
+        self.window.update()
+        self.assertNotEqual(self.window.settings.state(), "withdrawn")
+        self.assertNotEqual(self.window.channel_manager.state(), "withdrawn")
+
+    def test_tray_exit_cancellation_keeps_event_loop_running(self):
+        self.window._drain()
+        self.window.monitor_running = True
+        self.window.events.put(("tray_exit", None))
+        with patch("app.messagebox.askyesno", return_value=False):
+            self.window._drain()
+        self.assertTrue(self.window.winfo_exists())
+        self.assertFalse(self.window.tray.stopped)
+        self.assertTrue(self.window.tk.call("after", "info"))
+        self.window.monitor_running = False
+
+    def test_monitor_error_while_hidden_notifies_user(self):
+        self.window._drain()
+        monitor = self.window.monitor = unittest.mock.Mock()
+        self.window.monitor_running = True
+        self.window.close()
+        self.window.update()
+        self.window.events.put(("monitor_error", (monitor, "OAuth expired")))
+        self.window._drain()
+        self.assertFalse(self.window.monitor_enabled.get())
+        self.assertEqual(self.window.monitor_status.get(), "Đã dừng do lỗi")
+        self.assertTrue(self.window.tray.notifications)
+        self.window.monitor = None
 
     def test_read_and_delete_failures_are_reported(self):
         self.cleanup_window()
@@ -495,9 +641,11 @@ class TelegramUiTests(unittest.TestCase):
         with patch("app.LikeMonitor") as factory, patch("app.threading.Thread") as thread:
             self.window.toggle_monitor()
             monitor = factory.return_value
+            self.assertTrue(self.window.monitor_enabled.get())
             self.window.events.put(("monitor_ready", monitor))
             self.window.events.put(("monitor_post", (monitor, post)))
             self.window._drain()
+            self.assertEqual(self.window.monitor_status.get(), "Đang theo dõi")
             args = thread.call_args.kwargs["args"]
             self.assertEqual(args[0], post.url)
             self.assertEqual(args[2], ("123:abc", "@channel"))

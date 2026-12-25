@@ -2,3 +2,5 @@ yt-dlp==2026.12.12
 pywin32-ctypes==0.2.3
 argostranslate==1.11.0
 langdetect==1.0.9
+Pillow==11.3.0
+pystray==0.19.5
