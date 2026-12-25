@@ -24,11 +24,14 @@ from tray import ICON_PATH, SystemTray
 from translator import ENGLISH_ONLY, ORIGINAL, TRANSLATE, TRANSLATE_VIETNAMESE, TranslationError, process_post_text
 
 
-BG = "#f4f6f9"
-WHITE = "#ffffff"
-INK = "#172338"
-MUTED = "#54657b"
-BLUE = "#1557c0"
+BG = "#14212c"
+PANEL = "#1e303d"
+INPUT = "#263b49"
+INK = "#edf5f5"
+MUTED = "#b1c2c8"
+BLUE = "#74e2bd"
+BLUE_INK = "#102d28"
+BORDER = "#49616c"
 MODE_LABELS = {
     TRANSLATE: "Dịch sang tiếng Anh",
     ORIGINAL: "Giữ nguyên nội dung",
@@ -144,11 +147,11 @@ class App(tk.Tk):
         if os.name == "nt":
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("XVideoDownloader.Desktop")
         super().__init__()
-        self.title("X Video Downloader")
+        self.title("ClipRelay")
         self.iconbitmap(default=str(ICON_PATH))
         self.configure(bg=BG)
-        self.geometry("680x640")
-        self.minsize(610, 620)
+        self.geometry("760x720")
+        self.minsize(660, 690)
         self.events = queue.Queue()
         self.busy = False
         self.download_only = False
@@ -261,124 +264,173 @@ class App(tk.Tk):
             self.detail.set(f"{exc} Đóng cửa sổ sẽ thoát ứng dụng.")
         self.after(100, self._drain)
 
+    def _button(self, parent, text, command, primary=False, **kwargs):
+        colors = {
+            "bg": BLUE if primary else INPUT,
+            "fg": BLUE_INK if primary else INK,
+            "activebackground": "#9aedcf" if primary else BORDER,
+            "activeforeground": BLUE_INK if primary else INK,
+            "disabledforeground": "#68817f",
+        }
+        colors.update(kwargs)
+        return tk.Button(parent, text=text, command=command, relief="flat",
+                         cursor="hand2", highlightthickness=1,
+                         highlightbackground=BORDER, highlightcolor=BLUE, **colors)
+
     def _build(self):
         self.option_add("*Font", ("Segoe UI", 10))
+        self.option_add("*Entry.background", INPUT)
+        self.option_add("*Entry.foreground", INK)
+        self.option_add("*Entry.insertBackground", INK)
+        self.option_add("*Entry.selectBackground", BLUE)
+        self.option_add("*Entry.selectForeground", BLUE_INK)
+        self.option_add("*TCombobox*Listbox.background", INPUT)
+        self.option_add("*TCombobox*Listbox.foreground", INK)
+        self.option_add("*TCombobox*Listbox.selectBackground", BLUE)
+        self.option_add("*TCombobox*Listbox.selectForeground", BLUE_INK)
         style = ttk.Style(self)
         style.theme_use("clam")
-        style.configure("Download.Horizontal.TProgressbar", troughcolor="#e2e8f0", background=BLUE, bordercolor="#e2e8f0", lightcolor=BLUE, darkcolor=BLUE, thickness=7)
+        style.configure("TCombobox", fieldbackground=INPUT, background=INPUT, foreground=INK,
+                        arrowcolor=INK, bordercolor=BORDER, lightcolor=INPUT, darkcolor=INPUT,
+                        padding=6)
+        style.map("TCombobox", fieldbackground=[("readonly", INPUT), ("disabled", PANEL)],
+                  foreground=[("readonly", INK), ("disabled", MUTED)],
+                  selectbackground=[("readonly", INPUT)], selectforeground=[("readonly", INK)])
+        style.configure("Download.Horizontal.TProgressbar", troughcolor=INPUT, background=BLUE,
+                        bordercolor=INPUT, lightcolor=BLUE, darkcolor=BLUE, thickness=6)
 
-        shell = tk.Frame(self, bg=BG, padx=36, pady=18)
+        shell = tk.Frame(self, bg=BG, padx=34, pady=22)
         shell.pack(fill="both", expand=True)
         header = tk.Frame(shell, bg=BG)
         header.pack(fill="x")
-        tk.Label(header, text="X", font=("Segoe UI", 17, "bold"), fg=WHITE, bg=INK, width=3, height=1).pack(side="left")
-        tk.Label(header, text="VIDEO DOWNLOADER", font=("Segoe UI", 10, "bold"), fg=INK, bg=BG).pack(side="left", padx=12)
-        self.settings_button = tk.Button(header, text="Cài đặt", command=self.open_settings, bg=BG, fg=BLUE, relief="flat", cursor="hand2")
+        mark = tk.Canvas(header, width=42, height=42, bg=PANEL, highlightthickness=0)
+        mark.create_polygon(13, 9, 13, 33, 32, 21, fill=BLUE, outline="")
+        mark.create_line(5, 14, 10, 14, fill=INK, width=2)
+        mark.create_line(5, 28, 10, 28, fill=INK, width=2)
+        mark.pack(side="left")
+        brand = tk.Frame(header, bg=BG)
+        brand.pack(side="left", padx=12)
+        tk.Label(brand, text="ClipRelay", font=("Segoe UI", 17, "bold"), fg=INK, bg=BG, anchor="w").pack(fill="x")
+        tk.Label(brand, text="VIDEO  →  TELEGRAM", font=("Segoe UI", 8, "bold"), fg=MUTED, bg=BG, anchor="w").pack(fill="x")
+        self.settings_button = self._button(header, "Cài đặt", self.open_settings, padx=16, pady=6)
         self.settings_button.pack(side="right")
 
-        tk.Label(shell, text="Đăng video lên Telegram.", font=("Segoe UI", 25, "bold"), fg=INK, bg=BG, anchor="w").pack(fill="x", pady=(16, 2))
-        tk.Label(shell, text="X, Instagram, YouTube, TikTok, Facebook; Threads thử nghiệm", fg=MUTED, bg=BG, anchor="w").pack(fill="x", pady=(0, 12))
+        tk.Label(shell, text="Từ link đến kênh.", font=("Segoe UI", 24, "bold"), fg=INK, bg=BG, anchor="w").pack(fill="x", pady=(22, 2))
+        tk.Label(shell, text="X · Instagram · YouTube · TikTok · Facebook · Threads thử nghiệm",
+                 fg=MUTED, bg=BG, anchor="w").pack(fill="x", pady=(0, 18))
 
-        tk.Label(shell, text="Link bài viết", font=("Segoe UI", 10, "bold"), fg=INK, bg=BG, anchor="w").pack(fill="x", pady=(0, 6))
+        tk.Label(shell, text="Link bài viết hoặc video", font=("Segoe UI", 10, "bold"), fg=INK, bg=BG, anchor="w").pack(fill="x", pady=(0, 6))
         row = tk.Frame(shell, bg=BG)
         row.pack(fill="x")
-        self.entry = tk.Entry(row, textvariable=self.url, relief="solid", bd=1, font=("Segoe UI", 11), fg=INK, insertbackground=INK)
-        self.entry.pack(side="left", fill="x", expand=True, ipady=9)
-        tk.Button(row, text="Dán link", command=self.paste, bg=WHITE, fg=INK, activebackground="#e7edf5", relief="solid", bd=1, padx=14, pady=7, cursor="hand2").pack(side="left", padx=(8, 0))
+        self.entry = tk.Entry(row, textvariable=self.url, relief="flat", bd=0, font=("Segoe UI", 11),
+                              highlightthickness=1, highlightbackground=BORDER, highlightcolor=BLUE)
+        self.entry.pack(side="left", fill="x", expand=True, ipady=10)
+        self._button(row, "Dán link", self.paste, padx=16, pady=8).pack(side="left", padx=(8, 0))
         self.entry.bind("<Return>", lambda event: self.start())
 
         choices = tk.Frame(shell, bg=BG)
-        choices.pack(fill="x", pady=(12, 13))
+        choices.pack(fill="x", pady=(16, 18))
         choices.columnconfigure(0, weight=1, uniform="choices")
         choices.columnconfigure(1, weight=1, uniform="choices")
         tk.Label(choices, text="Kênh Telegram", font=("Segoe UI", 10, "bold"), fg=INK, bg=BG, anchor="w").grid(row=0, column=0, sticky="w", pady=(0, 6))
         tk.Label(choices, text="Nội dung bài đăng", font=("Segoe UI", 10, "bold"), fg=INK, bg=BG, anchor="w").grid(row=0, column=1, sticky="w", padx=(12, 0), pady=(0, 6))
         self.channel_entry = ttk.Combobox(choices, textvariable=self.telegram_channel, state="readonly")
-        self.channel_entry.grid(row=1, column=0, sticky="ew", ipady=5)
+        self.channel_entry.grid(row=1, column=0, sticky="ew")
         self.mode_entry = ttk.Combobox(choices, textvariable=self.content_mode, values=tuple(MODE_LABELS.values()), state="readonly")
-        self.mode_entry.grid(row=1, column=1, sticky="ew", padx=(12, 0), ipady=5)
+        self.mode_entry.grid(row=1, column=1, sticky="ew", padx=(12, 0))
         self.mode_entry.bind("<<ComboboxSelected>>", self.save_content_mode)
 
-        self.settings = tk.Toplevel(self)
-        self.settings.title("Cài đặt")
-        self.settings.geometry("620x650")
-        self.settings.configure(bg=BG, padx=24, pady=20)
-        self.settings.protocol("WM_DELETE_WINDOW", self.settings.withdraw)
-        self.settings.withdraw()
-        tk.Label(self.settings, text="Cài đặt", font=("Segoe UI", 15, "bold"), bg=BG, fg=INK, anchor="w").pack(fill="x", pady=(0, 12))
-        self.telegram_fields = tk.Frame(self.settings, bg=BG)
-        self.telegram_fields.pack(fill="x")
-        tk.Label(self.telegram_fields, text="Token bot", bg=BG, fg=INK, anchor="w").grid(row=0, column=0, sticky="w", pady=4)
-        self.token_entry = tk.Entry(self.telegram_fields, textvariable=self.telegram_token, show="*", relief="solid", bd=1)
-        self.token_entry.grid(row=0, column=1, sticky="ew", padx=(12, 0), pady=4, ipady=4)
-        token_actions = tk.Frame(self.telegram_fields, bg=BG)
-        token_actions.grid(row=0, column=2, padx=(8, 0))
-        self.save_token_button = tk.Button(token_actions, text="Lưu", command=self.save_bot_token, bg=WHITE, fg=INK, relief="solid", bd=1, padx=6)
-        self.save_token_button.pack(side="left")
-        self.delete_token_button = tk.Button(token_actions, text="Xóa", command=self.delete_bot_token, bg=WHITE, fg=INK, relief="solid", bd=1, padx=6)
-        self.delete_token_button.pack(side="left", padx=(4, 0))
-        tk.Label(self.telegram_fields, text="Kênh Telegram", bg=BG, fg=INK, anchor="w").grid(row=1, column=0, sticky="w", pady=4)
-        self.manage_button = tk.Button(self.telegram_fields, text="Quản lý kênh", command=self.manage_channels, bg=WHITE, fg=INK, relief="solid", bd=1, padx=8)
-        self.manage_button.grid(row=1, column=1, sticky="w", padx=(12, 0), pady=4)
-        self.telegram_fields.columnconfigure(1, weight=1)
-        tk.Label(self.telegram_fields, text="Token được lưu trong Windows Credential Manager.", bg=BG, fg=MUTED, anchor="w").grid(row=2, column=0, columnspan=3, sticky="w", pady=(2, 8))
-
-        tk.Label(self.settings, text="Dịch ngoại tuyến: gói ngôn ngữ được tải một lần khi cần; không cần tài khoản dịch.", bg=BG, fg=MUTED, anchor="w", wraplength=530, justify="left").pack(fill="x", pady=(8, 0))
-
-        x_settings = tk.Frame(self.settings, bg=BG)
-        x_settings.pack(fill="x", pady=(12, 0))
-        tk.Label(x_settings, text="Theo dõi lượt thích X", font=("Segoe UI", 10, "bold"), bg=BG, fg=INK).grid(row=0, column=0, columnspan=4, sticky="w")
-        tk.Label(x_settings, text="OAuth user token", bg=BG, fg=INK).grid(row=1, column=0, sticky="w", pady=4)
-        self.x_token_entry = tk.Entry(x_settings, textvariable=self.x_token, show="*")
-        self.x_token_entry.grid(row=1, column=1, sticky="ew", padx=(12, 0), pady=4)
-        self.save_x_token_button = tk.Button(x_settings, text="Lưu", command=self.save_x_token, padx=6)
-        self.save_x_token_button.grid(row=1, column=2, padx=(8, 0))
-        self.delete_x_token_button = tk.Button(x_settings, text="Xóa", command=self.delete_x_token, padx=6)
-        self.delete_x_token_button.grid(row=1, column=3, padx=(4, 0))
-        x_settings.columnconfigure(1, weight=1)
-        tk.Label(x_settings, text="OAuth chỉ bắt buộc để theo dõi. Đăng thủ công vẫn hoạt động khi không có token.", bg=BG, fg=MUTED, anchor="w", wraplength=530, justify="left").grid(row=2, column=0, columnspan=4, sticky="w")
-
-        folder_row = tk.Frame(self.settings, bg=BG)
-        folder_row.pack(fill="x", pady=(12, 0))
-        tk.Label(folder_row, text="Thư mục lưu video", font=("Segoe UI", 10, "bold"), fg=INK, bg=BG).pack(side="left")
-        self.folder_button = tk.Button(folder_row, text="Đổi thư mục", command=self.choose_folder, bg=BG, fg=BLUE, activebackground=BG, relief="flat", cursor="hand2")
-        self.folder_button.pack(side="right")
-        tk.Label(self.settings, textvariable=self.folder, fg=MUTED, bg=BG, anchor="w", wraplength=480).pack(fill="x")
-        tk.Label(self.settings, textvariable=self.status, fg=MUTED, bg=BG, anchor="w", wraplength=480).pack(fill="x", pady=(8, 0))
-        self.close_settings_button = tk.Button(self.settings, text="Đóng", command=self.settings.withdraw, padx=12)
-        self.close_settings_button.pack(anchor="e", pady=(15, 0))
-
-        self.download_button = tk.Button(shell, text="Đăng lên Telegram", command=self.start, bg=BLUE, fg=WHITE, activebackground="#10489f", activeforeground=WHITE, disabledforeground="#c5d5ea", relief="flat", font=("Segoe UI", 11, "bold"), pady=10, cursor="hand2")
-        self.download_button.pack(fill="x")
         actions = tk.Frame(shell, bg=BG)
-        actions.pack(fill="x", pady=(4, 0))
-        self.download_only_button = tk.Button(actions, text="Chỉ tải video", command=lambda: self.start(download_only=True), bg=BG, fg=BLUE, relief="flat", cursor="hand2")
-        self.download_only_button.pack(side="right")
+        actions.pack(fill="x")
+        self.download_button = self._button(actions, "Đăng lên Telegram", self.start, primary=True,
+                                            font=("Segoe UI", 11, "bold"), pady=10)
+        self.download_button.pack(side="left", fill="x", expand=True)
+        self.download_only_button = self._button(actions, "Chỉ tải video", lambda: self.start(download_only=True),
+                                                 padx=18, pady=10)
+        self.download_only_button.pack(side="left", padx=(10, 0))
+
         monitor_row = tk.Frame(shell, bg=BG)
-        monitor_row.pack(fill="x", pady=(3, 0))
+        monitor_row.pack(fill="x", pady=(20, 0))
         tk.Label(monitor_row, text="Tự động đăng lượt thích X", font=("Segoe UI", 10, "bold"), fg=INK, bg=BG).pack(side="left")
         self.monitor_button = tk.Checkbutton(monitor_row, text="Tắt", variable=self.monitor_enabled, command=self.toggle_monitor,
-                                             indicatoron=False, width=8, bg=WHITE, fg=INK, selectcolor=BLUE,
-                                             activebackground="#e7edf5", relief="solid", bd=1, cursor="hand2")
+                                             indicatoron=False, width=8, bg=INPUT, fg=INK, selectcolor=BLUE,
+                                             activebackground=BORDER, activeforeground=INK, relief="flat",
+                                             highlightthickness=1, highlightbackground=BORDER, highlightcolor=BLUE,
+                                             cursor="hand2")
         self.monitor_button.pack(side="right")
         tk.Label(monitor_row, textvariable=self.monitor_status, fg=MUTED, bg=BG).pack(side="right", padx=(0, 10))
 
-        section = tk.Frame(shell, bg=WHITE, padx=16, pady=12)
-        section.pack(fill="x", pady=(12, 0))
-        status_row = tk.Frame(section, bg=WHITE)
+        section = tk.Frame(shell, bg=PANEL, padx=16, pady=12)
+        section.pack(fill="x", pady=(18, 0))
+        status_row = tk.Frame(section, bg=PANEL)
         status_row.pack(fill="x")
-        self.retry_button = tk.Button(status_row, text="Thử đăng lại", command=self.retry_post, bg=WHITE, fg=BLUE, relief="flat", cursor="hand2")
-        self.status_label = tk.Label(status_row, textvariable=self.status, font=("Segoe UI", 10, "bold"), fg=INK, bg=WHITE, anchor="w")
+        self.retry_button = self._button(status_row, "Thử đăng lại", self.retry_post, padx=8)
+        self.status_label = tk.Label(status_row, textvariable=self.status, font=("Segoe UI", 10, "bold"), fg=INK, bg=PANEL, anchor="w")
         self.status_label.pack(side="left", fill="x", expand=True)
-        tk.Label(section, textvariable=self.detail, fg=MUTED, bg=WHITE, anchor="w", justify="left", wraplength=560).pack(fill="x", pady=(3, 8))
+        detail_label = tk.Label(section, textvariable=self.detail, fg=MUTED, bg=PANEL, anchor="w", justify="left")
+        detail_label.pack(fill="x", pady=(3, 10))
+        detail_label.bind("<Configure>", lambda event: event.widget.configure(wraplength=event.width))
         ttk.Progressbar(section, variable=self.progress_value, maximum=100, style="Download.Horizontal.TProgressbar").pack(fill="x")
 
         footer = tk.Frame(shell, bg=BG)
         footer.pack(fill="x", pady=(12, 0))
         tk.Label(footer, text="Chỉ tải nội dung bạn có quyền lưu.", fg=MUTED, bg=BG, anchor="w").pack(side="left")
-        tk.Button(footer, text="Mở thư mục ↗", command=self.open_folder, bg=BG, fg=BLUE, relief="flat", cursor="hand2").pack(side="right")
-        self.reveal_button = tk.Button(footer, text="Hiện tệp ↗", command=self.reveal_file, state="disabled", bg=BG, fg=BLUE, relief="flat", cursor="hand2")
-        self.reveal_button.pack(side="right")
+        self._button(footer, "Mở thư mục ↗", self.open_folder, padx=8).pack(side="right")
+        self.reveal_button = self._button(footer, "Hiện tệp ↗", self.reveal_file, state="disabled", padx=8)
+        self.reveal_button.pack(side="right", padx=(0, 6))
+
+        self.settings = tk.Toplevel(self)
+        self.settings.title("Cài đặt · ClipRelay")
+        self.settings.geometry("660x650")
+        self.settings.minsize(600, 620)
+        self.settings.configure(bg=BG, padx=28, pady=22)
+        self.settings.protocol("WM_DELETE_WINDOW", self.settings.withdraw)
+        self.settings.withdraw()
+        tk.Label(self.settings, text="Cài đặt", font=("Segoe UI", 18, "bold"), bg=BG, fg=INK, anchor="w").pack(fill="x")
+        tk.Label(self.settings, text="Kết nối, nội dung và nơi lưu video.", bg=BG, fg=MUTED, anchor="w").pack(fill="x", pady=(0, 16))
+        tk.Label(self.settings, text="Telegram", font=("Segoe UI", 11, "bold"), bg=BG, fg=INK, anchor="w").pack(fill="x")
+        self.telegram_fields = tk.Frame(self.settings, bg=BG)
+        self.telegram_fields.pack(fill="x", pady=(6, 0))
+        tk.Label(self.telegram_fields, text="Token bot", bg=BG, fg=INK, anchor="w").grid(row=0, column=0, sticky="w", pady=4)
+        self.token_entry = tk.Entry(self.telegram_fields, textvariable=self.telegram_token, show="*", relief="flat", bd=0,
+                                    highlightthickness=1, highlightbackground=BORDER, highlightcolor=BLUE)
+        self.token_entry.grid(row=0, column=1, sticky="ew", padx=(12, 0), pady=4, ipady=5)
+        token_actions = tk.Frame(self.telegram_fields, bg=BG)
+        token_actions.grid(row=0, column=2, padx=(8, 0))
+        self.save_token_button = self._button(token_actions, "Lưu", self.save_bot_token, padx=8, pady=3)
+        self.save_token_button.pack(side="left")
+        self.delete_token_button = self._button(token_actions, "Xóa", self.delete_bot_token, padx=8, pady=3)
+        self.delete_token_button.pack(side="left", padx=(4, 0))
+        tk.Label(self.telegram_fields, text="Kênh Telegram", bg=BG, fg=INK, anchor="w").grid(row=1, column=0, sticky="w", pady=4)
+        self.manage_button = self._button(self.telegram_fields, "Quản lý kênh", self.manage_channels, padx=10, pady=3)
+        self.manage_button.grid(row=1, column=1, sticky="w", padx=(12, 0), pady=4)
+        self.telegram_fields.columnconfigure(1, weight=1)
+        tk.Label(self.telegram_fields, text="Token được lưu trong Windows Credential Manager.", bg=BG, fg=MUTED, anchor="w").grid(row=2, column=0, columnspan=3, sticky="w", pady=(4, 0))
+
+        x_settings = tk.Frame(self.settings, bg=BG)
+        x_settings.pack(fill="x", pady=(18, 0))
+        tk.Label(x_settings, text="Theo dõi lượt thích X", font=("Segoe UI", 11, "bold"), bg=BG, fg=INK).grid(row=0, column=0, columnspan=4, sticky="w", pady=(0, 5))
+        tk.Label(x_settings, text="OAuth user token", bg=BG, fg=INK).grid(row=1, column=0, sticky="w", pady=4)
+        self.x_token_entry = tk.Entry(x_settings, textvariable=self.x_token, show="*", relief="flat", bd=0,
+                                      highlightthickness=1, highlightbackground=BORDER, highlightcolor=BLUE)
+        self.x_token_entry.grid(row=1, column=1, sticky="ew", padx=(12, 0), pady=4, ipady=5)
+        self.save_x_token_button = self._button(x_settings, "Lưu", self.save_x_token, padx=8, pady=3)
+        self.save_x_token_button.grid(row=1, column=2, padx=(8, 0))
+        self.delete_x_token_button = self._button(x_settings, "Xóa", self.delete_x_token, padx=8, pady=3)
+        self.delete_x_token_button.grid(row=1, column=3, padx=(4, 0))
+        x_settings.columnconfigure(1, weight=1)
+        tk.Label(x_settings, text="OAuth chỉ bắt buộc để theo dõi. Đăng thủ công vẫn hoạt động khi không có token.", bg=BG, fg=MUTED, anchor="w", wraplength=560, justify="left").grid(row=2, column=0, columnspan=4, sticky="w", pady=(4, 0))
+
+        folder_row = tk.Frame(self.settings, bg=BG)
+        folder_row.pack(fill="x", pady=(18, 0))
+        tk.Label(folder_row, text="Thư mục lưu video", font=("Segoe UI", 11, "bold"), fg=INK, bg=BG).pack(side="left")
+        self.folder_button = self._button(folder_row, "Đổi thư mục", self.choose_folder, padx=10, pady=3)
+        self.folder_button.pack(side="right")
+        tk.Label(self.settings, textvariable=self.folder, fg=MUTED, bg=BG, anchor="w", wraplength=560, justify="left").pack(fill="x", pady=(3, 0))
+        tk.Label(self.settings, text="Dịch ngoại tuyến: gói ngôn ngữ được tải một lần khi cần; không cần tài khoản dịch.", bg=BG, fg=MUTED, anchor="w", wraplength=560, justify="left").pack(fill="x", pady=(14, 0))
+        tk.Label(self.settings, textvariable=self.status, fg=MUTED, bg=BG, anchor="w", wraplength=560, justify="left").pack(fill="x", pady=(12, 0))
+        self.close_settings_button = self._button(self.settings, "Đóng", self.settings.withdraw, padx=16, pady=5)
+        self.close_settings_button.pack(anchor="e", pady=(12, 0))
         self.entry.focus_set()
 
     def open_settings(self):
@@ -540,7 +592,7 @@ class App(tk.Tk):
     def _update_monitor_switch(self):
         self.monitor_enabled.set(self.monitor_running)
         self.monitor_button.config(text="Bật" if self.monitor_running else "Tắt",
-                                   fg=WHITE if self.monitor_running else INK)
+                                   fg=BLUE_INK if self.monitor_running else INK)
 
     def _start_queued_like(self):
         if not self.monitor_running or not self.monitor_ready or self.busy or self.post_retry is not None or not self.like_queue:
@@ -623,7 +675,10 @@ class App(tk.Tk):
         dialog.geometry("550x420")
         dialog.minsize(480, 390)
         tk.Label(dialog, text="Kênh đã lưu", bg=BG, fg=INK, font=("Segoe UI", 11, "bold"), anchor="w").pack(fill="x")
-        items = tk.Listbox(dialog, height=5, exportselection=False, font=("Segoe UI", 10))
+        items = tk.Listbox(dialog, height=5, exportselection=False, font=("Segoe UI", 10),
+                           bg=INPUT, fg=INK, selectbackground=BLUE, selectforeground=BLUE_INK,
+                           relief="flat", highlightthickness=1, highlightbackground=BORDER,
+                           highlightcolor=BLUE)
         items.pack(fill="both", expand=True, pady=(6, 12))
         form = tk.Frame(dialog, bg=BG)
         form.pack(fill="x")
@@ -706,10 +761,10 @@ class App(tk.Tk):
                 clear()
                 feedback.set("Đã xóa kênh khỏi danh sách.")
 
-        tk.Button(buttons, text="Thêm mới", command=clear, padx=10).pack(side="left")
-        tk.Button(buttons, text="Lưu", command=save, padx=14).pack(side="left", padx=8)
-        tk.Button(buttons, text="Xóa", command=remove, padx=10).pack(side="left")
-        tk.Button(buttons, text="Đóng", command=dialog.destroy, padx=10).pack(side="right")
+        self._button(buttons, "Thêm mới", clear, padx=10, pady=3).pack(side="left")
+        self._button(buttons, "Lưu", save, primary=True, padx=14, pady=3).pack(side="left", padx=8)
+        self._button(buttons, "Xóa", remove, padx=10, pady=3).pack(side="left")
+        self._button(buttons, "Đóng", dialog.destroy, padx=10, pady=3).pack(side="right")
         items.bind("<<ListboxSelect>>", selected)
         populate()
         name_entry.focus_set()

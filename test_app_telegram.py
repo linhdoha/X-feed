@@ -371,6 +371,26 @@ class TelegramUiTests(unittest.TestCase):
             self.window.after_cancel(callback)
         self.window.destroy()
 
+    def test_rebranded_windows_keep_primary_controls_visible_at_minimum_size(self):
+        self.window.geometry("660x690")
+        self.window.open_settings()
+        self.window.settings.geometry("600x620")
+        self.window.update()
+        self.assertEqual(self.window.title(), "ClipRelay")
+        self.assertIn("ClipRelay", self.window.settings.title())
+        for parent, widget in (
+            (self.window, self.window.download_button),
+            (self.window, self.window.download_only_button),
+            (self.window, self.window.monitor_button),
+            (self.window, self.window.reveal_button),
+            (self.window.settings, self.window.close_settings_button),
+        ):
+            self.assertTrue(widget.winfo_ismapped())
+            self.assertLessEqual(widget.winfo_rootx() + widget.winfo_width(),
+                                 parent.winfo_rootx() + parent.winfo_width())
+            self.assertLessEqual(widget.winfo_rooty() + widget.winfo_height(),
+                                 parent.winfo_rooty() + parent.winfo_height())
+
     def test_enabling_shows_settings_and_invalid_token_blocks_download(self):
         self.window.open_settings()
         self.window.update()

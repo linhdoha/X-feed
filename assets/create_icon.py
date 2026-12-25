@@ -6,11 +6,10 @@ from PIL import Image, ImageDraw
 size = 1024
 image = Image.new("RGBA", (size, size))
 draw = ImageDraw.Draw(image)
-draw.rounded_rectangle((24, 24, 1000, 1000), radius=220, fill="#172338")
-draw.polygon([(222, 215), (354, 215), (802, 809), (670, 809)], fill="white")
-draw.polygon([(665, 215), (798, 215), (354, 809), (222, 809)], fill="white")
-draw.ellipse((635, 625, 945, 935), fill="#1557c0", outline="#f4f6f9", width=22)
-draw.polygon([(756, 697), (756, 862), (855, 780)], fill="white")
+draw.rounded_rectangle((24, 24, 1000, 1000), radius=224, fill="#1e303d")
+draw.rounded_rectangle((134, 310, 274, 358), radius=24, fill="#edf5f5")
+draw.rounded_rectangle((134, 666, 274, 714), radius=24, fill="#edf5f5")
+draw.polygon([(316, 200), (316, 824), (810, 512)], fill="#74e2bd")
 image.save(
     Path(__file__).with_name("app.ico"),
     format="ICO",

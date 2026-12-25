@@ -26,7 +26,7 @@ class SystemTray:
         self.icon = WindowsTrayIcon(
             "x-video-downloader",
             icon,
-            "X Video Downloader",
+            "ClipRelay",
             menu=pystray.Menu(
                 pystray.MenuItem("Mở ứng dụng", self._show, default=True),
                 pystray.MenuItem("Thoát", self._exit),
@@ -54,4 +54,4 @@ class SystemTray:
         self.icon.stop()
 
     def notify(self, message):
-        self.icon.notify(message, "X Video Downloader")
+        self.icon.notify(message, "ClipRelay")

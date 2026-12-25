@@ -1,4 +1,4 @@
-# X Video Downloader
+# ClipRelay
 
 Ứng dụng Windows tải video công khai từ X, Instagram, Threads, YouTube, TikTok và Facebook rồi đăng kèm nội dung lên Telegram. Chỉ tải và đăng nội dung bạn có quyền sử dụng; các nền tảng có thể yêu cầu đăng nhập hoặc hạn chế truy cập.
 
@@ -15,6 +15,8 @@ Thư mục tải được chọn trong **Cài đặt** sẽ được ghi nhớ c
 ## Cấu hình Telegram
 
 Tạo bot với [@BotFather](https://t.me/BotFather), thêm bot làm quản trị viên kênh với quyền đăng bài. Trong **Cài đặt**, nhập token bot và nhấn **Quản lý kênh** để thêm, sửa hoặc xóa các kênh theo tên gợi nhớ và `@tên_kênh` công khai hoặc ID kênh riêng tư (ví dụ `-100...`). Danh sách kênh được lưu tại `%LOCALAPPDATA%\X Video Downloader\channels.json`.
+
+ClipRelay giữ nguyên vị trí cài đặt và tên mục lưu token của X Video Downloader để dùng lại cấu hình, thư mục tải và thông tin đăng nhập đã lưu.
 
 Bot API giới hạn tải lên 50 MB mỗi tệp; định dạng không phải MP4 được gửi dưới dạng tệp đính kèm. Bài dài được chia giữa chú thích video và các tin nhắn văn bản tiếp theo, kèm link bài gốc.
 
@@ -58,7 +60,7 @@ Trên Windows, dùng Python 3.13:
 ```powershell
 py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-build.txt
-.\.venv\Scripts\python.exe -m PyInstaller --noconfirm --clean --onedir --windowed --name "X Video Downloader" --icon "assets\app.ico" --add-data "assets\app.ico;assets" --add-binary ".venv\Lib\site-packages\sentencepiece.libs\*.dll;sentencepiece.libs" --hidden-import pystray._win32 --collect-data imageio_ffmpeg --collect-data langdetect --collect-all argostranslate --collect-all minisbd app.py
+.\.venv\Scripts\python.exe -m PyInstaller --noconfirm --clean --onedir --windowed --name "ClipRelay" --icon "assets\app.ico" --add-data "assets\app.ico;assets" --add-binary ".venv\Lib\site-packages\sentencepiece.libs\*.dll;sentencepiece.libs" --hidden-import pystray._win32 --collect-data imageio_ffmpeg --collect-data langdetect --collect-all argostranslate --collect-all minisbd app.py
 ```
 
-Mở `dist\X Video Downloader\X Video Downloader.exe` và giữ nguyên toàn bộ thư mục `dist\X Video Downloader` bên cạnh tệp EXE. Bản dịch ngoại tuyến làm tăng dung lượng đáng kể. Khả năng tải video phụ thuộc vào X và phiên bản yt-dlp.
+Mở `dist\ClipRelay\ClipRelay.exe` và giữ nguyên toàn bộ thư mục `dist\ClipRelay` bên cạnh tệp EXE. Bản dịch ngoại tuyến làm tăng dung lượng đáng kể. Khả năng tải video phụ thuộc vào X và phiên bản yt-dlp.

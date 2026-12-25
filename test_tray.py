@@ -33,6 +33,13 @@ class SystemTrayTests(unittest.TestCase):
                 tray._setup(icon)
             self.assertEqual(events.get_nowait(), ("tray_error", "tray unavailable"))
 
+    def test_tray_displays_current_name(self):
+        with patch("tray.WindowsTrayIcon") as icon_factory:
+            tray = SystemTray(queue.Queue())
+            self.assertEqual(icon_factory.call_args.args[2], "ClipRelay")
+            tray.notify("Lỗi")
+            icon_factory.return_value.notify.assert_called_once_with("Lỗi", "ClipRelay")
+
     def test_icon_loads_from_bundled_file_without_temporary_file(self):
         icon = object.__new__(WindowsTrayIcon)
         icon._running = False
