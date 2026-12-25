@@ -91,6 +91,29 @@ class ElectronServiceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Không tìm thấy"):
             self.service.retry("@news")
 
+    def test_translation_timeout_keeps_retry_and_never_sends(self):
+        video = self.path / "video.mp4"
+        video.write_bytes(b"video")
+        retry = PostRetry((video,), 0, "https://x.com/user/status/123", "@news", "Bonjour", mode=TRANSLATE)
+        from translator import TranslationError
+        with patch.object(self.service, "_process_post_text", side_effect=TranslationError("Dịch quá lâu")), \
+             patch("app.send_video") as send:
+            self.service._upload(retry, "123:abc")
+        send.assert_not_called()
+        for kind, value in list(self.service.events.queue):
+            self.service.handle_event(kind, value)
+        self.assertEqual(self.service.post_retry, retry)
+        self.assertFalse(self.service.busy)
+        self.assertIn("Dịch quá lâu", self.service.detail)
+
+    def test_preparing_and_sending_are_distinct_stages(self):
+        video = self.path / "video.mp4"
+        self.service.handle_event("uploading", (video,))
+        self.assertIn("chuẩn bị", self.service.status)
+        self.service.handle_event("sending", None)
+        self.assertIn("Telegram", self.service.status)
+        self.assertIn("xác nhận", self.service.detail)
+
     def test_monitor_queues_posts_and_keeps_failed_post(self):
         self.service.x_token = "oauth-token"
         post = LikedPost("123", "hello", True)

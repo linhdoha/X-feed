@@ -98,6 +98,7 @@ function render(updated) {
   $("status").textContent = state.status;
   $("detail").textContent = state.detail;
   $("progress").value = state.progress;
+  $("progress-value").textContent = `${Math.round(state.progress)}%`;
   $("retry").hidden = !state.canRetry;
   $("monitor-status").textContent = state.monitorStatus;
   $("monitor").setAttribute("aria-checked", String(state.monitorRunning));
@@ -151,6 +152,7 @@ $("paste").addEventListener("click", async () => {
     const text = await window.cliprelay.paste();
     if (!text) throw new Error("Không tìm thấy link trong clipboard.");
     $("url").value = text;
+    showError("");
     $("url").focus();
   } catch (error) { showError(errorText(error)); }
 });

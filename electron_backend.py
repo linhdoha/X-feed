@@ -14,12 +14,14 @@ from mode_store import load_folder, load_mode, save_folder, save_mode
 from telegram_upload import validate_telegram_settings, validate_telegram_token
 from token_store import TokenStore, TokenStoreError
 from translator import TRANSLATE
+from translation_worker import process_with_timeout, worker_main
 
 
 class Service:
     # Keep download, translation, and retry behavior shared with the existing app.
     _download = App._download
     _upload = App._upload
+    _process_post_text = staticmethod(process_with_timeout)
 
     def __init__(self, channel_path=None, token_store=None, x_token_store=None, notify=None):
         self.events = queue.Queue()
@@ -294,9 +296,12 @@ class Service:
             self.status = "Đang hoàn tất…"
             self.detail = "Đang lưu tệp vào thư mục đã chọn."
         elif kind == "uploading":
-            self.status = "Đang xử lý nội dung và đăng…"
-            self.detail = f"Đã tải {len(value)} video. Gói dịch có thể được tải trong lần đầu."
+            self.status = "Đang chuẩn bị nội dung…"
+            self.detail = f"Đã tải {len(value)} video. Lần dịch đầu có thể cần tải mô hình."
             self.last_file = value[-1]
+        elif kind == "sending":
+            self.status = "Đang gửi lên Telegram…"
+            self.detail = "Đang chờ Telegram xác nhận. Không thử lại khi tác vụ còn chạy."
         elif kind == "done":
             completed, posted, warning = value
             if self.active_input is not None:
@@ -427,4 +432,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] == ["--translation-worker"]:
+        worker_main()
+    else:
+        main()

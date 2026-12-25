@@ -155,10 +155,12 @@ class TelegramPostingIntegrationTests(unittest.TestCase):
             with patch("telegram_upload.http.client.HTTPSConnection", side_effect=local_connection):
                 App._upload(state, retry, "123:abc")
                 self.assertEqual(state.events.get_nowait()[0], "uploading")
+                self.assertEqual(state.events.get_nowait()[0], "sending")
                 kind, (pending, _) = state.events.get_nowait()
                 self.assertEqual((kind, pending.sent, pending.text_sent), ("telegram_error", 1, 0))
                 App._upload(state, pending, "123:abc")
                 self.assertEqual(state.events.get_nowait()[0], "uploading")
+                self.assertEqual(state.events.get_nowait()[0], "sending")
                 self.assertEqual(state.events.get_nowait()[0], "done")
 
         self.assertEqual([path.rsplit("/", 1)[-1] for path, _ in requests],

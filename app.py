@@ -1003,9 +1003,11 @@ class App(tk.Tk):
         text_sent = retry.text_sent
         try:
             if retry.text and not retry.prepared:
-                retry = replace(retry, text=process_post_text(retry.text, retry.mode),
+                prepare_text = getattr(self, "_process_post_text", process_post_text)
+                retry = replace(retry, text=prepare_text(retry.text, retry.mode),
                                 original_text=retry.text, prepared=True)
             caption, remaining_text = split_post_text(retry.text, retry.url)
+            self.events.put(("sending", None))
             if sent == 0:
                 send_video(token, retry.channel, retry.paths[0], caption)
                 sent = 1
@@ -1035,10 +1037,13 @@ class App(tk.Tk):
                     self.status.set("Đang hoàn tất…")
                     self.detail.set("Đang lưu tệp vào thư mục đã chọn.")
                 elif kind == "uploading":
-                    self.status.set("Đang xử lý nội dung và đăng…")
-                    self.detail.set(f"Đã tải {len(value)} video. Gói dịch có thể được tải trong lần đầu.")
+                    self.status.set("Đang chuẩn bị nội dung…")
+                    self.detail.set(f"Đã tải {len(value)} video. Lần dịch đầu có thể cần tải mô hình.")
                     self.last_file = value[-1]
                     self.reveal_button.config(state="normal")
+                elif kind == "sending":
+                    self.status.set("Đang gửi lên Telegram…")
+                    self.detail.set("Đang chờ Telegram xác nhận. Không thử lại khi tác vụ còn chạy.")
                 elif kind == "done":
                     completed, posted, warning = value
                     if self.active_input is not None and self.url.get() == self.active_input:

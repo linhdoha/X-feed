@@ -3,6 +3,8 @@ const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const readline = require("node:readline");
+const { pathToFileURL } = require("node:url");
+const { readLink } = require("./clipboard");
 
 const root = path.resolve(__dirname, "..");
 const icon = app.isPackaged
@@ -102,7 +104,7 @@ function command(method, params = {}) {
 function trusted(event) {
   return mainWindow && event.sender === mainWindow.webContents &&
     event.senderFrame === mainWindow.webContents.mainFrame &&
-    event.senderFrame.url === new URL(`file:///${path.join(__dirname, "index.html").replace(/\\/g, "/")}`).href;
+    event.senderFrame.url === pathToFileURL(path.join(__dirname, "index.html")).href;
 }
 
 async function requestQuit() {
@@ -163,7 +165,7 @@ ipcMain.handle("command", async (event, method, params) => {
 });
 ipcMain.handle("paste", (event) => {
   if (!trusted(event)) throw new Error("Yêu cầu không được phép.");
-  return clipboard.readText().trim();
+  return readLink(clipboard);
 });
 ipcMain.handle("choose-folder", async (event) => {
   if (!trusted(event)) throw new Error("Yêu cầu không được phép.");
@@ -207,7 +209,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on("second-instance", () => { if (mainWindow) mainWindow.show(); });
   app.whenReady().then(() => {
     app.setAppUserModelId("XVideoDownloader.Desktop");
-    Menu.setApplicationMenu(null);
+    Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: "editMenu" }]));
     startBackend();
     createWindow();
     try {

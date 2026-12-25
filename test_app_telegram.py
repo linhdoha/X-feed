@@ -156,6 +156,7 @@ class DownloadTelegramTests(unittest.TestCase):
                 app.App._download(self.state, "https://instagram.com/p/ABC", Path(self.temp.name),
                                   ("123:abc", "@channel"), ORIGINAL)
             self.state.events.get_nowait()
+            self.assertEqual(self.state.events.get_nowait(), ("sending", None))
             kind, (_, posted, warning) = self.state.events.get_nowait()
             self.assertEqual((kind, posted), ("done", True))
             self.assertIn("âm thanh", warning)
@@ -166,6 +167,7 @@ class DownloadTelegramTests(unittest.TestCase):
         self.assertEqual(send.call_count, 2)
         retry = app.PostRetry(tuple(self.paths), 1, "https://x.com/u/status/1", "@channel", "Nội dung bài viết", prepared=True, original_text="Nội dung bài viết")
         self.assertEqual(self.state.events.get_nowait(), ("uploading", tuple(self.paths)))
+        self.assertEqual(self.state.events.get_nowait(), ("sending", None))
         self.assertEqual(self.state.events.get_nowait(), ("telegram_error", (retry, "Lỗi Telegram")))
         self.assertTrue(all(path.is_file() for path in self.paths))
 
@@ -174,6 +176,7 @@ class DownloadTelegramTests(unittest.TestCase):
             app.App._download(self.state, "https://x.com/u/status/1", Path(self.temp.name), ("123:abc", "@channel"), TRANSLATE, "Nội dung bài viết")
         self.assertEqual(send.call_count, 2)
         self.assertEqual(self.state.events.get_nowait(), ("uploading", tuple(self.paths)))
+        self.assertEqual(self.state.events.get_nowait(), ("sending", None))
         self.assertEqual(self.state.events.get_nowait(), ("done", (tuple(self.paths), True, None)))
 
     def test_retry_skips_confirmed_posts_and_retains_progress_on_failure(self):
@@ -182,11 +185,13 @@ class DownloadTelegramTests(unittest.TestCase):
             app.App._upload(self.state, retry, "456:new")
         send.assert_called_once_with("456:new", "@original", self.paths[1], "")
         self.assertEqual(self.state.events.get_nowait(), ("uploading", tuple(self.paths)))
+        self.assertEqual(self.state.events.get_nowait(), ("sending", None))
         self.assertEqual(self.state.events.get_nowait(), ("telegram_error", (retry, "Lỗi")))
         with patch("app.send_video") as send:
             app.App._upload(self.state, retry, "456:new")
         send.assert_called_once_with("456:new", "@original", self.paths[1], "")
         self.assertEqual(self.state.events.get_nowait(), ("uploading", tuple(self.paths)))
+        self.assertEqual(self.state.events.get_nowait(), ("sending", None))
         self.assertEqual(self.state.events.get_nowait(), ("done", (tuple(self.paths), True, None)))
 
     def test_long_text_retry_does_not_repeat_video_or_confirmed_text(self):
@@ -196,6 +201,7 @@ class DownloadTelegramTests(unittest.TestCase):
         self.assertEqual(video.call_count, 1)
         self.assertEqual(text.call_count, 2)
         self.state.events.get_nowait()
+        self.assertEqual(self.state.events.get_nowait(), ("sending", None))
         kind, (pending, message) = self.state.events.get_nowait()
         self.assertEqual(kind, "telegram_error")
         self.assertEqual((pending.sent, pending.text_sent), (1, 1))
@@ -281,6 +287,7 @@ class DownloadTelegramTests(unittest.TestCase):
         client.assert_not_called()
         self.assertIn("Nội dung bài viết", video.call_args_list[0].args[3])
         self.state.events.get_nowait()
+        self.assertEqual(self.state.events.get_nowait(), ("sending", None))
         _, (_, posted, warning) = self.state.events.get_nowait()
         self.assertTrue(posted)
         self.assertIn("rút gọn", warning)
@@ -292,6 +299,7 @@ class DownloadTelegramTests(unittest.TestCase):
                               ("123:abc", "@channel"), ORIGINAL, None, "expired")
         self.assertIn("Nội dung bài viết", video.call_args_list[0].args[3])
         self.state.events.get_nowait()
+        self.assertEqual(self.state.events.get_nowait(), ("sending", None))
         _, (_, _, warning) = self.state.events.get_nowait()
         self.assertIn("Token hết hạn", warning)
 
@@ -301,6 +309,7 @@ class DownloadTelegramTests(unittest.TestCase):
                               ("123:abc", "@channel"), ORIGINAL, None, "invalid token!")
         self.assertIn("Nội dung bài viết", video.call_args_list[0].args[3])
         self.state.events.get_nowait()
+        self.assertEqual(self.state.events.get_nowait(), ("sending", None))
         _, (_, _, warning) = self.state.events.get_nowait()
         self.assertIn("không hợp lệ", warning)
 
@@ -314,6 +323,7 @@ class DownloadTelegramTests(unittest.TestCase):
                               ("123:abc", "@channel"), ORIGINAL)
         self.assertEqual(video.call_args_list[0].args[3], "https://x.com/u/status/1")
         self.state.events.get_nowait()
+        self.assertEqual(self.state.events.get_nowait(), ("sending", None))
         _, (_, _, warning) = self.state.events.get_nowait()
         self.assertIn("Không lấy được text", warning)
 
@@ -326,6 +336,7 @@ class DownloadTelegramTests(unittest.TestCase):
             app.App._download(self.state, "https://youtube.com/watch?v=abcdefghijk", Path(self.temp.name),
                               ("123:abc", "@channel"), ORIGINAL)
         self.state.events.get_nowait()
+        self.assertEqual(self.state.events.get_nowait(), ("sending", None))
         _, (_, _, warning) = self.state.events.get_nowait()
         self.assertIn("Không lấy được text", warning)
 
@@ -348,6 +359,7 @@ class DownloadTelegramTests(unittest.TestCase):
             app.App._upload(self.state, retry, "123:abc")
         self.assertEqual(video.call_args.args[3], "https://x.com/u/status/1")
         self.assertEqual(self.state.events.get_nowait(), ("uploading", tuple(self.paths[:1])))
+        self.assertEqual(self.state.events.get_nowait(), ("sending", None))
         self.assertEqual(self.state.events.get_nowait(), ("done", (tuple(self.paths[:1]), True, None)))
 
 class TelegramUiTests(unittest.TestCase):

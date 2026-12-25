@@ -1,4 +1,8 @@
+import json
+import os
 import re
+import urllib.request
+from pathlib import Path
 
 from langdetect import DetectorFactory, LangDetectException, detect_langs
 from langdetect.lang_detect_exception import ErrorCode
@@ -49,10 +53,15 @@ def _translation_for(language, target):
 
         route = find_route()
         if route is None:
-            argostranslate.package.update_package_index()
-            if not argostranslate.settings.local_package_index.is_file():
-                raise TranslationError("Không tải được danh sách gói dịch. Hãy kiểm tra kết nối và thử lại.")
-            packages = argostranslate.package.get_available_packages()
+            scratch = os.environ.get("CLIPRELAY_TRANSLATION_WORKDIR")
+            if scratch:
+                with urllib.request.urlopen(argostranslate.settings.remote_package_index, timeout=30) as response:
+                    packages = [argostranslate.package.AvailablePackage(item) for item in json.load(response)]
+            else:
+                argostranslate.package.update_package_index()
+                if not argostranslate.settings.local_package_index.is_file():
+                    raise TranslationError("Không tải được danh sách gói dịch. Hãy kiểm tra kết nối và thử lại.")
+                packages = argostranslate.package.get_available_packages()
             available = {(p.from_code, p.to_code): p for p in packages}
             installed = {(p.from_code, p.to_code) for p in argostranslate.package.get_installed_packages()}
             if (language, target) in available:
@@ -65,7 +74,10 @@ def _translation_for(language, target):
             if any(pair not in available for pair in missing):
                 raise TranslationError(f"Chưa có gói dịch {language} → {target}. Hãy chọn giữ nguyên nội dung.")
             for pair in missing:
-                argostranslate.package.install_from_path(available[pair].download())
+                if scratch:
+                    _install_staged(available[pair], Path(scratch))
+                else:
+                    argostranslate.package.install_from_path(available[pair].download())
             route = find_route()
             if route is None:
                 raise TranslationError("Không cài được gói dịch. Hãy kiểm tra kết nối và thử lại.")
@@ -74,6 +86,29 @@ def _translation_for(language, target):
         raise
     except Exception as exc:
         raise TranslationError(f"Không tải hoặc mở được gói dịch ({type(exc).__name__}). Hãy kiểm tra kết nối và thử lại.") from None
+
+
+def _install_staged(package, scratch):
+    import argostranslate.package
+    import argostranslate.settings
+    import argostranslate.translate
+
+    downloads = scratch / "downloads"
+    staging = scratch / "packages"
+    downloads.mkdir(exist_ok=True)
+    staging.mkdir(exist_ok=True)
+    settings = argostranslate.settings
+    original_downloads, original_packages = settings.downloads_dir, settings.package_data_dir
+    try:
+        settings.downloads_dir = downloads
+        path = package.download()
+        settings.package_data_dir = staging
+        argostranslate.package.install_from_path(path)
+        for directory in staging.iterdir():
+            directory.rename(original_packages / directory.name)
+    finally:
+        settings.downloads_dir, settings.package_data_dir = original_downloads, original_packages
+        argostranslate.translate.get_installed_languages.cache_clear()
 
 
 def process_post_text(text, mode):
