@@ -1,48 +1,82 @@
-import http.client
-import json
 import re
+
+from langdetect import DetectorFactory, LangDetectException, detect_langs
+
+
+TRANSLATE = "translate"
+ORIGINAL = "original"
+ENGLISH_ONLY = "english_only"
+MODES = (TRANSLATE, ORIGINAL, ENGLISH_ONLY)
+ARGOS_LANGUAGE_CODES = {"zh-cn": "zh", "zh-tw": "zt", "no": "nb"}
+DetectorFactory.seed = 0
 
 
 class TranslationError(Exception):
     pass
 
 
-def validate_translator_credentials(value):
-    value = value.strip()
-    if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}:[A-Za-z0-9_-]{1,256}", value):
-        raise ValueError("Nhập vùng Azure và khóa Translator hợp lệ.")
-    return value
-
-
-def translate_to_english(text, credentials):
-    if not text.strip():
-        return text
-    credentials = validate_translator_credentials(credentials)
-    region, key = credentials.split(":", 1)
-    connection = None
+def detect_language(text):
+    sample = re.sub(r"https?://\S+|@[A-Za-z0-9_]+", " ", text)
+    if not any(char.isalpha() for char in sample):
+        return None
     try:
-        connection = http.client.HTTPSConnection("api.cognitive.microsofttranslator.com", timeout=30)
-        body = json.dumps([{"text": text}], ensure_ascii=False).encode("utf-8")
-        connection.request("POST", "/translate?api-version=3.0&to=en", body, {
-            "Content-Type": "application/json; charset=UTF-8",
-            "Ocp-Apim-Subscription-Key": key,
-            "Ocp-Apim-Subscription-Region": region,
-        })
-        response = connection.getresponse()
-        payload = response.read(1024 * 1024)
-        if response.status != 200:
-            raise TranslationError(f"Dịch thất bại (HTTP {response.status}). Kiểm tra khóa, vùng và hạn mức Azure.")
-        try:
-            result = json.loads(payload)
-            detected = result[0]["detectedLanguage"]["language"]
-            translated = result[0]["translations"][0]["text"]
-            if not isinstance(detected, str) or not detected or not isinstance(translated, str) or not translated:
-                raise ValueError
-        except (ValueError, KeyError, IndexError, TypeError, UnicodeDecodeError):
-            raise TranslationError("Dịch thất bại: phản hồi Azure không hợp lệ.") from None
-        return text if detected.lower().split("-")[0] == "en" else translated
-    except (OSError, http.client.HTTPException):
-        raise TranslationError("Không kết nối được Azure Translator. Hãy thử lại.") from None
-    finally:
-        if connection is not None:
-            connection.close()
+        languages = detect_langs(sample)
+    except LangDetectException:
+        raise TranslationError("Không nhận diện được ngôn ngữ. Hãy chọn giữ nguyên nội dung và thử lại.") from None
+    if not languages or languages[0].prob < 0.85:
+        raise TranslationError("Không chắc chắn về ngôn ngữ. Hãy chọn giữ nguyên nội dung và thử lại.")
+    return languages[0].lang
+
+
+def _translation_for(language):
+    try:
+        import argostranslate.package
+        import argostranslate.settings
+        import argostranslate.translate
+
+        argostranslate.settings.chunk_type = argostranslate.settings.ChunkType.MINISBD
+
+        def find_route():
+            source = argostranslate.translate.get_language_from_code(language)
+            target = argostranslate.translate.get_language_from_code("en")
+            return source.get_translation(target) if source is not None and target is not None else None
+
+        route = find_route()
+        if route is None:
+            argostranslate.package.update_package_index()
+            if not argostranslate.settings.local_package_index.is_file():
+                raise TranslationError("Không tải được danh sách gói dịch. Hãy kiểm tra kết nối và thử lại.")
+            packages = argostranslate.package.get_available_packages()
+            model = next((p for p in packages if p.from_code == language and p.to_code == "en"), None)
+            if model is None:
+                raise TranslationError(f"Chưa có gói dịch {language} → tiếng Anh. Hãy chọn giữ nguyên nội dung.")
+            argostranslate.package.install_from_path(model.download())
+            route = find_route()
+            if route is None:
+                raise TranslationError("Không cài được gói dịch. Hãy kiểm tra kết nối và thử lại.")
+        return route
+    except TranslationError:
+        raise
+    except Exception as exc:
+        raise TranslationError(f"Không tải hoặc mở được gói dịch ({type(exc).__name__}). Hãy kiểm tra kết nối và thử lại.") from None
+
+
+def process_post_text(text, mode):
+    if mode not in MODES:
+        raise TranslationError("Chế độ nội dung không hợp lệ.")
+    if mode == ORIGINAL or not text.strip():
+        return text
+    language = detect_language(text)
+    if language is None or language == "en":
+        return text
+    if mode == ENGLISH_ONLY:
+        return ""
+    try:
+        translated = _translation_for(ARGOS_LANGUAGE_CODES.get(language, language)).translate(text)
+    except TranslationError:
+        raise
+    except Exception as exc:
+        raise TranslationError(f"Dịch ngoại tuyến thất bại ({type(exc).__name__}). Hãy thử lại.") from None
+    if not isinstance(translated, str) or not translated.strip():
+        raise TranslationError("Dịch ngoại tuyến không trả về nội dung. Hãy thử lại.")
+    return translated

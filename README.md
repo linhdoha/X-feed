@@ -6,7 +6,7 @@
 
 Các tính năng Telegram, dịch và theo dõi được mô tả dưới đây hiện chỉ có trong mã nguồn; Release v1.0.0 chưa hỗ trợ. Build từ mã nguồn theo hướng dẫn bên dưới để sử dụng chúng.
 
-Mở **Cài đặt** để cấu hình bot, kênh, X API và dịch. Trên màn hình chính, dán link bài X, chọn kênh trong danh sách và nhấn **Đăng lên Telegram**. Video được lưu trên máy; nhấn **Hiện tệp** để chọn tệp cuối trong Explorer. **Chỉ tải video** không cần cấu hình các dịch vụ.
+Mở **Cài đặt** để cấu hình bot, kênh và X API. Trên màn hình chính, dán link bài X, chọn kênh và chế độ nội dung rồi nhấn **Đăng lên Telegram**. Video được lưu trên máy; nhấn **Hiện tệp** để chọn tệp cuối trong Explorer. **Chỉ tải video** không cần cấu hình các dịch vụ.
 
 ## Cấu hình Telegram
 
@@ -14,11 +14,13 @@ Tạo bot với [@BotFather](https://t.me/BotFather), thêm bot làm quản tr�
 
 Bot API giới hạn tải lên 50 MB mỗi tệp; định dạng không phải MP4 được gửi dưới dạng tệp đính kèm. Bài dài được chia giữa chú thích video và các tin nhắn văn bản tiếp theo, kèm link bài gốc.
 
-## X API và dịch
+## X API và nội dung bài đăng
 
 - Tạo ứng dụng trong [X Developer Portal](https://developer.x.com/) và cấp quyền truy cập X API phù hợp. Lấy **OAuth 2.0 user access token** cho tài khoản của bạn theo [hướng dẫn OAuth của X](https://docs.x.com/fundamentals/authentication/oauth-2-0/authorization-code) với `tweet.read`, `users.read` và `like.read`, rồi nhập token trong **Cài đặt**. Không dùng app-only bearer token để theo dõi lượt thích. Ứng dụng không tự lấy hoặc làm mới token; khi hết hạn phải nhập token mới. Quyền endpoint, hạn mức và phí của X có thể áp dụng.
-- Tạo tài nguyên [Azure Translator](https://learn.microsoft.com/azure/ai-services/translator/create-translator-resource), nhập **vùng Azure** và khóa trong **Cài đặt**. Ứng dụng gửi nội dung bài viết tới Microsoft để nhận diện ngôn ngữ và dịch sang tiếng Anh; bài được nhận diện là tiếng Anh giữ nguyên text gốc. Dịch có thể tính phí; không đăng hoặc dịch nội dung nhạy cảm nếu bạn không muốn gửi nội dung đó tới Microsoft và Telegram. Nếu X API hoặc dịch lỗi, ứng dụng báo lỗi thay vì cố đăng thiếu nội dung.
-- Token bot, token X và khóa/vùng Azure được lưu trong Windows Credential Manager của tài khoản Windows hiện tại khi nhấn **Lưu** hoặc bắt đầu sử dụng. Chúng không được ghi vào danh sách kênh. Có thể xóa từng thông tin trong **Cài đặt**; không chia sẻ các token hoặc tài khoản Windows.
+- Chọn **Dịch sang tiếng Anh** để tự nhận diện ngôn ngữ và dịch trên máy bằng Argos Translate, **Giữ nguyên nội dung** để không dịch, hoặc **Chỉ giữ text tiếng Anh** để bỏ phần text được nhận diện là ngôn ngữ khác. Cả ba chế độ vẫn đăng video và link nguồn. Lựa chọn được lưu trên máy và được cố định khi bắt đầu theo dõi.
+- Dịch không cần tài khoản và không gửi text tới dịch vụ dịch. Lần đầu gặp một ngôn ngữ, ứng dụng cần kết nối mạng để tải gói Argos và tài nguyên tách câu tương ứng; các lần sau dùng dữ liệu đã cài. Nếu chưa có gói, tải lỗi hoặc nhận diện không chắc chắn, ứng dụng báo lỗi và cho thử lại hoặc đổi sang giữ nguyên nội dung. Nhận diện và chất lượng dịch không hoàn hảo, đặc biệt với text ngắn hoặc nhiều ngôn ngữ; chế độ chỉ giữ tiếng Anh có thể bỏ nhầm text.
+- Theo mặc định, gói dịch và tệp tải tạm được lưu dưới `%USERPROFILE%\.local\share\argos-translate` và `%USERPROFILE%\.local\cache\argos-translate`. Cần đủ dung lượng trên ổ chứa hồ sơ Windows ngay cả khi ứng dụng nằm trên ổ khác.
+- Token bot và token X được lưu trong Windows Credential Manager của tài khoản Windows hiện tại khi nhấn **Lưu** hoặc bắt đầu sử dụng. Chúng không được ghi vào danh sách kênh. Có thể xóa từng token trong **Cài đặt**; không chia sẻ token hoặc tài khoản Windows. Nếu phiên bản trước đã lưu khóa Azure, khóa cũ vẫn còn trong Windows Credential Manager và có thể xóa thủ công.
 
 ## Theo dõi lượt thích
 
@@ -49,7 +51,7 @@ Trên Windows, dùng Python 3.13:
 ```powershell
 py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-build.txt
-.\.venv\Scripts\python.exe -m PyInstaller --noconfirm --clean --onefile --windowed --name "X Video Downloader" app.py
+.\.venv\Scripts\python.exe -m PyInstaller --noconfirm --clean --onedir --windowed --name "X Video Downloader" --collect-data langdetect --collect-all argostranslate --collect-all minisbd app.py
 ```
 
-Tệp kết quả nằm tại `dist\X Video Downloader.exe`. Khả năng tải video phụ thuộc vào X và phiên bản yt-dlp.
+Mở `dist\X Video Downloader\X Video Downloader.exe` và giữ nguyên toàn bộ thư mục `dist\X Video Downloader` bên cạnh tệp EXE. Bản dịch ngoại tuyến làm tăng dung lượng đáng kể. Khả năng tải video phụ thuộc vào X và phiên bản yt-dlp.

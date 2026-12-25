@@ -10,7 +10,7 @@ from channel_store import load_channels, save_channels
 from like_monitor import LikedPost
 from telegram_upload import TelegramError
 from token_store import TokenStoreError
-from translator import TranslationError
+from translator import ENGLISH_ONLY, ORIGINAL, TRANSLATE, TranslationError
 
 
 class FakeDownloader:
@@ -61,7 +61,7 @@ class DownloadTelegramTests(unittest.TestCase):
         self.downloader = patch("app.yt_dlp.YoutubeDL", FakeDownloader)
         self.downloader.start()
         self.addCleanup(self.downloader.stop)
-        self.translator = patch("app.translate_to_english", side_effect=lambda text, credentials: text)
+        self.translator = patch("app.process_post_text", side_effect=lambda text, mode: text)
         self.translator.start()
         self.addCleanup(self.translator.stop)
 
@@ -73,16 +73,16 @@ class DownloadTelegramTests(unittest.TestCase):
 
     def test_partial_post_failure_retains_downloads_and_reports_count(self):
         with patch("app.send_video", side_effect=[None, TelegramError("Lỗi Telegram")]) as send:
-            app.App._download(self.state, "https://x.com/u/status/1", Path(self.temp.name), ("123:abc", "@channel"), "region:key", "Nội dung bài viết")
+            app.App._download(self.state, "https://x.com/u/status/1", Path(self.temp.name), ("123:abc", "@channel"), TRANSLATE, "Nội dung bài viết")
         self.assertEqual(send.call_count, 2)
-        retry = app.PostRetry(tuple(self.paths), 1, "https://x.com/u/status/1", "@channel", "Nội dung bài viết", translated=True)
+        retry = app.PostRetry(tuple(self.paths), 1, "https://x.com/u/status/1", "@channel", "Nội dung bài viết", prepared=True, original_text="Nội dung bài viết")
         self.assertEqual(self.state.events.get_nowait(), ("uploading", tuple(self.paths)))
         self.assertEqual(self.state.events.get_nowait(), ("telegram_error", (retry, "Lỗi Telegram")))
         self.assertTrue(all(path.is_file() for path in self.paths))
 
     def test_success_posts_each_video(self):
         with patch("app.send_video") as send:
-            app.App._download(self.state, "https://x.com/u/status/1", Path(self.temp.name), ("123:abc", "@channel"), "region:key", "Nội dung bài viết")
+            app.App._download(self.state, "https://x.com/u/status/1", Path(self.temp.name), ("123:abc", "@channel"), TRANSLATE, "Nội dung bài viết")
         self.assertEqual(send.call_count, 2)
         self.assertEqual(self.state.events.get_nowait(), ("uploading", tuple(self.paths)))
         self.assertEqual(self.state.events.get_nowait(), ("done", (tuple(self.paths), True)))
@@ -101,7 +101,7 @@ class DownloadTelegramTests(unittest.TestCase):
         self.assertEqual(self.state.events.get_nowait(), ("done", (tuple(self.paths), True)))
 
     def test_long_text_retry_does_not_repeat_video_or_confirmed_text(self):
-        retry = app.PostRetry(tuple(self.paths), 0, "https://x.com/u/status/1", "@channel", "😀" * 3000, translated=True)
+        retry = app.PostRetry(tuple(self.paths), 0, "https://x.com/u/status/1", "@channel", "😀" * 3000, prepared=True)
         with patch("app.send_video") as video, patch("app.send_text", side_effect=[None, TelegramError("Lỗi")]) as text:
             app.App._upload(self.state, retry, "123:abc")
         self.assertEqual(video.call_count, 1)
@@ -118,8 +118,8 @@ class DownloadTelegramTests(unittest.TestCase):
 
     def test_translation_failure_saves_retry_without_posting(self):
         retry = app.PostRetry(tuple(self.paths), 0, "https://x.com/u/status/1", "@channel", "Xin chào")
-        with patch("app.translate_to_english", side_effect=TranslationError("Dịch lỗi")), patch("app.send_video") as video:
-            app.App._upload(self.state, retry, "123:abc", "region:key")
+        with patch("app.process_post_text", side_effect=TranslationError("Dịch lỗi")), patch("app.send_video") as video:
+            app.App._upload(self.state, retry, "123:abc")
         video.assert_not_called()
         self.assertEqual(self.state.events.get_nowait(), ("uploading", tuple(self.paths)))
         self.assertEqual(self.state.events.get_nowait(), ("telegram_error", (retry, "Dịch lỗi")))
@@ -128,9 +128,16 @@ class DownloadTelegramTests(unittest.TestCase):
         with patch("app.XClient") as client, patch("app.send_video") as video:
             client.return_value.post_text.return_value = "Full\ntext"
             app.App._download(self.state, "https://x.com/u/status/1", Path(self.temp.name),
-                              ("123:abc", "@channel"), "region:key", None, "oauth-token")
+                              ("123:abc", "@channel"), TRANSLATE, None, "oauth-token")
         client.return_value.post_text.assert_called_once_with("1")
         self.assertIn("Full\ntext", video.call_args_list[0].args[3])
+
+    def test_english_only_posts_video_without_non_english_text(self):
+        retry = app.PostRetry((self.paths[0],), 0, "https://x.com/u/status/1", "@channel",
+                              "Xin chào", mode=ENGLISH_ONLY)
+        with patch("app.process_post_text", return_value=""), patch("app.send_video") as video:
+            app.App._upload(self.state, retry, "123:abc")
+        self.assertEqual(video.call_args.args[3], "https://x.com/u/status/1")
 
 
 class TelegramUiTests(unittest.TestCase):
@@ -139,8 +146,6 @@ class TelegramUiTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.channel_path = Path(self.temp.name) / "channels.json"
         self.token_store = FakeTokenStore()
-        self.translator_store = FakeTokenStore()
-        self.translator_store.token = "region:key"
         self.x_store = FakeTokenStore()
         self.x_store.token = "oauth-token"
         self.window = self.make_window()
@@ -148,8 +153,7 @@ class TelegramUiTests(unittest.TestCase):
         self.window.update()
 
     def make_window(self):
-        return app.App(channel_path=self.channel_path, token_store=self.token_store,
-                       translator_store=self.translator_store, x_token_store=self.x_store)
+        return app.App(channel_path=self.channel_path, token_store=self.token_store, x_token_store=self.x_store)
 
     def cleanup_window(self):
         for callback in self.window.tk.call("after", "info"):
@@ -180,6 +184,52 @@ class TelegramUiTests(unittest.TestCase):
         thread.assert_not_called()
         self.assertIn("Token bot Telegram", self.window.detail.get())
 
+    def test_selected_content_mode_is_persisted(self):
+        self.window.mode_entry.current(1)
+        self.window.save_content_mode()
+        self.cleanup_window()
+        self.window = self.make_window()
+        self.window.update()
+        self.assertEqual(self.window._content_mode(), ORIGINAL)
+
+    def test_invalid_saved_mode_requires_user_to_select_again(self):
+        self.cleanup_window()
+        (self.channel_path.parent / "settings.json").write_text('{"version":1,"mode":"invalid"}', encoding="utf-8")
+        self.window = self.make_window()
+        self.assertIn("Không đọc", self.window.status.get())
+        with self.assertRaises(ValueError):
+            self.window._content_mode()
+        self.window.mode_entry.current(2)
+        self.window.save_content_mode()
+        self.assertEqual(self.window._content_mode(), ENGLISH_ONLY)
+
+    def test_retry_can_change_mode_before_any_confirmed_post(self):
+        path = Path(self.temp.name) / "video.mp4"
+        path.write_bytes(b"video")
+        retry = app.PostRetry((path,), 0, "https://x.com/u/status/1", "@channel",
+                              "Translated", prepared=True, original_text="Original")
+        self.window.post_retry = retry
+        self.window.telegram_token.set("123:abc")
+        self.window.mode_entry.current(1)
+        with patch("app.messagebox.askyesno", return_value=True), patch("app.threading.Thread") as thread:
+            self.window.retry_post()
+        resumed = thread.call_args.kwargs["args"][0]
+        self.assertEqual((resumed.text, resumed.mode, resumed.prepared), ("Original", ORIGINAL, False))
+
+    def test_retry_keeps_prepared_text_after_video_was_sent(self):
+        paths = (Path(self.temp.name) / "one.mp4", Path(self.temp.name) / "two.mp4")
+        for path in paths:
+            path.write_bytes(b"video")
+        retry = app.PostRetry(paths, 1, "https://x.com/u/status/1", "@channel",
+                              "Translated", prepared=True, original_text="Original")
+        self.window.post_retry = retry
+        self.window.telegram_token.set("123:abc")
+        self.window.mode_entry.current(1)
+        with patch("app.messagebox.askyesno", return_value=True), patch("app.threading.Thread") as thread:
+            self.window.retry_post()
+        resumed = thread.call_args.kwargs["args"][0]
+        self.assertEqual((resumed.text, resumed.mode, resumed.prepared), ("Translated", TRANSLATE, True))
+
     def test_post_failure_shows_saved_file_and_restores_controls(self):
         self.window.busy = True
         path = Path.home() / "example.mp4"
@@ -205,7 +255,7 @@ class TelegramUiTests(unittest.TestCase):
         thread.assert_not_called()
         with patch("app.messagebox.askyesno", return_value=True), patch("app.threading.Thread") as thread:
             self.window.retry_post()
-        self.assertEqual(thread.call_args.kwargs["args"], (retry, "456:new", None))
+        self.assertEqual(thread.call_args.kwargs["args"], (retry, "456:new"))
         self.assertTrue(self.window.busy)
         self.window.events.put(("done", ((path,), True)))
         self.window._drain()
@@ -344,11 +394,12 @@ class TelegramUiTests(unittest.TestCase):
             args = thread.call_args.kwargs["args"]
             self.assertEqual(args[0], post.url)
             self.assertEqual(args[2], ("123:abc", "@channel"))
+            self.assertEqual(args[3], TRANSLATE)
             self.assertEqual(args[4], "Original\ntext")
             self.window.events.put(("error", "Download failed"))
             self.window._drain()
             self.assertFalse(self.window.monitor_running)
-            self.assertEqual(self.window.like_queue, [(post, "@channel")])
+            self.assertEqual(self.window.like_queue, [(post, ("@channel", TRANSLATE))])
             self.assertIn("bài đang chờ", self.window.detail.get())
 
     def test_edit_delete_and_detect_external_changes(self):

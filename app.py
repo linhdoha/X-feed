@@ -14,9 +14,10 @@ from yt_dlp.postprocessor.common import PostProcessor
 
 from channel_store import default_path, load_channels, save_channels
 from like_monitor import LikeMonitor, XClient, validate_x_token
+from mode_store import load_mode, save_mode
 from telegram_upload import TelegramError, send_text, send_video, split_post_text, validate_telegram_settings, validate_telegram_token
 from token_store import TokenStore, TokenStoreError
-from translator import TranslationError, translate_to_english, validate_translator_credentials
+from translator import ENGLISH_ONLY, ORIGINAL, TRANSLATE, TranslationError, process_post_text
 
 
 BG = "#f4f6f9"
@@ -24,6 +25,11 @@ WHITE = "#ffffff"
 INK = "#172338"
 MUTED = "#54657b"
 BLUE = "#1557c0"
+MODE_LABELS = {
+    TRANSLATE: "Dịch sang tiếng Anh",
+    ORIGINAL: "Giữ nguyên nội dung",
+    ENGLISH_ONLY: "Chỉ giữ text tiếng Anh",
+}
 
 
 @dataclass(frozen=True)
@@ -34,7 +40,9 @@ class PostRetry:
     channel: str
     text: str = ""
     text_sent: int = 0
-    translated: bool = False
+    prepared: bool = False
+    mode: str = TRANSLATE
+    original_text: str | None = None
 
 
 def normalize_url(text):
@@ -79,7 +87,7 @@ class RecordFile(PostProcessor):
 
 
 class App(tk.Tk):
-    def __init__(self, channel_path=None, token_store=None, translator_store=None, x_token_store=None):
+    def __init__(self, channel_path=None, token_store=None, x_token_store=None):
         super().__init__()
         self.title("X Video Downloader")
         self.configure(bg=BG)
@@ -116,21 +124,6 @@ class App(tk.Tk):
                 self.x_token.set(self.saved_x_token)
         except TokenStoreError as exc:
             self.x_token_load_error = str(exc)
-        self.translator_region = tk.StringVar()
-        self.translator_key = tk.StringVar()
-        self.translator_store = translator_store if translator_store is not None else TokenStore(
-            "X Video Downloader/Azure Translator", validate_translator_credentials,
-        )
-        self.saved_translator = None
-        self.translator_load_error = None
-        try:
-            self.saved_translator = self.translator_store.load()
-            if self.saved_translator:
-                region, key = self.saved_translator.split(":", 1)
-                self.translator_region.set(region)
-                self.translator_key.set(key)
-        except TokenStoreError as exc:
-            self.translator_load_error = str(exc)
         self.token_store = token_store if token_store is not None else TokenStore()
         self.saved_token = None
         self.token_load_error = None
@@ -150,6 +143,16 @@ class App(tk.Tk):
             self.channels = load_channels(self.channel_path)
         except (OSError, ValueError) as exc:
             self.channel_load_error = str(exc)
+        self.mode_path = self.channel_path.with_name("settings.json") if self.channel_path else None
+        self.mode_error = None
+        try:
+            if self.mode_path is None:
+                raise OSError("Không tìm thấy thư mục cài đặt.")
+            mode = load_mode(self.mode_path)
+        except (OSError, ValueError) as exc:
+            self.mode_error = str(exc)
+            mode = TRANSLATE
+        self.content_mode = tk.StringVar(value=MODE_LABELS[mode])
         self._build()
         self.protocol("WM_DELETE_WINDOW", self.close)
         self._refresh_channels()
@@ -162,9 +165,9 @@ class App(tk.Tk):
             else:
                 self.status.set("Không đọc được token Telegram.")
                 self.detail.set(self.token_load_error)
-        if self.translator_load_error:
-            self.status.set("Không đọc được cấu hình dịch.")
-            self.detail.set(self.translator_load_error)
+        if self.mode_error:
+            self.status.set("Không đọc được chế độ nội dung.")
+            self.detail.set(self.mode_error + " Hãy chọn lại chế độ.")
         if self.x_token_load_error:
             self.status.set("Không đọc được token X.")
             self.detail.set(self.x_token_load_error)
@@ -196,9 +199,17 @@ class App(tk.Tk):
         tk.Button(row, text="Dán link", command=self.paste, bg=WHITE, fg=INK, activebackground="#e7edf5", relief="solid", bd=1, padx=14, pady=7, cursor="hand2").pack(side="left", padx=(8, 0))
         self.entry.bind("<Return>", lambda event: self.start())
 
-        tk.Label(shell, text="Kênh Telegram", font=("Segoe UI", 10, "bold"), fg=INK, bg=BG, anchor="w").pack(fill="x", pady=(12, 6))
-        self.channel_entry = ttk.Combobox(shell, textvariable=self.telegram_channel, state="readonly")
-        self.channel_entry.pack(fill="x", ipady=5, pady=(0, 13))
+        choices = tk.Frame(shell, bg=BG)
+        choices.pack(fill="x", pady=(12, 13))
+        choices.columnconfigure(0, weight=1, uniform="choices")
+        choices.columnconfigure(1, weight=1, uniform="choices")
+        tk.Label(choices, text="Kênh Telegram", font=("Segoe UI", 10, "bold"), fg=INK, bg=BG, anchor="w").grid(row=0, column=0, sticky="w", pady=(0, 6))
+        tk.Label(choices, text="Nội dung bài đăng", font=("Segoe UI", 10, "bold"), fg=INK, bg=BG, anchor="w").grid(row=0, column=1, sticky="w", padx=(12, 0), pady=(0, 6))
+        self.channel_entry = ttk.Combobox(choices, textvariable=self.telegram_channel, state="readonly")
+        self.channel_entry.grid(row=1, column=0, sticky="ew", ipady=5)
+        self.mode_entry = ttk.Combobox(choices, textvariable=self.content_mode, values=tuple(MODE_LABELS.values()), state="readonly")
+        self.mode_entry.grid(row=1, column=1, sticky="ew", padx=(12, 0), ipady=5)
+        self.mode_entry.bind("<<ComboboxSelected>>", self.save_content_mode)
 
         self.settings = tk.Toplevel(self)
         self.settings.title("Cài đặt")
@@ -224,21 +235,7 @@ class App(tk.Tk):
         self.telegram_fields.columnconfigure(1, weight=1)
         tk.Label(self.telegram_fields, text="Token được lưu trong Windows Credential Manager.", bg=BG, fg=MUTED, anchor="w").grid(row=2, column=0, columnspan=3, sticky="w", pady=(2, 8))
 
-        translate = tk.Frame(self.settings, bg=BG)
-        translate.pack(fill="x", pady=(8, 0))
-        tk.Label(translate, text="Dịch sang tiếng Anh · Azure Translator", font=("Segoe UI", 10, "bold"), bg=BG, fg=INK).grid(row=0, column=0, columnspan=3, sticky="w")
-        tk.Label(translate, text="Vùng Azure", bg=BG, fg=INK).grid(row=1, column=0, sticky="w", pady=4)
-        self.region_entry = tk.Entry(translate, textvariable=self.translator_region)
-        self.region_entry.grid(row=1, column=1, sticky="ew", padx=(12, 0), pady=4)
-        tk.Label(translate, text="Khóa dịch", bg=BG, fg=INK).grid(row=2, column=0, sticky="w", pady=4)
-        self.translator_entry = tk.Entry(translate, textvariable=self.translator_key, show="*")
-        self.translator_entry.grid(row=2, column=1, sticky="ew", padx=(12, 0), pady=4)
-        self.save_translator_button = tk.Button(translate, text="Lưu", command=self.save_translator, padx=6)
-        self.save_translator_button.grid(row=2, column=2, padx=(8, 0))
-        self.delete_translator_button = tk.Button(translate, text="Xóa", command=self.delete_translator, padx=6)
-        self.delete_translator_button.grid(row=2, column=3, padx=(4, 0))
-        translate.columnconfigure(1, weight=1)
-        tk.Label(translate, text="Nội dung gửi tới Microsoft để nhận diện và dịch; dịch vụ có thể tính phí.", bg=BG, fg=MUTED, anchor="w", wraplength=530, justify="left").grid(row=3, column=0, columnspan=3, sticky="w", pady=(2, 0))
+        tk.Label(self.settings, text="Dịch ngoại tuyến: gói ngôn ngữ được tải một lần khi cần; không cần tài khoản dịch.", bg=BG, fg=MUTED, anchor="w", wraplength=530, justify="left").pack(fill="x", pady=(8, 0))
 
         x_settings = tk.Frame(self.settings, bg=BG)
         x_settings.pack(fill="x", pady=(12, 0))
@@ -308,33 +305,29 @@ class App(tk.Tk):
         if token != self.saved_token:
             self.saved_token = self.token_store.save(token)
 
-    def _translator_credentials(self):
-        return validate_translator_credentials(f"{self.translator_region.get().strip()}:{self.translator_key.get().strip()}")
+    def _content_mode(self):
+        if self.mode_error:
+            raise ValueError("Chưa lưu được chế độ nội dung. Hãy chọn lại chế độ.")
+        for mode, label in MODE_LABELS.items():
+            if self.content_mode.get() == label:
+                return mode
+        raise ValueError("Hãy chọn chế độ nội dung hợp lệ.")
 
-    def save_translator(self):
+    def save_content_mode(self, event=None):
+        label = self.content_mode.get()
         try:
-            value = self._translator_credentials()
-            self.saved_translator = self.translator_store.save(value)
-        except (ValueError, TokenStoreError) as exc:
-            self.status.set("Không lưu được cấu hình dịch.")
-            self.detail.set(str(exc))
+            mode = next(mode for mode, value in MODE_LABELS.items() if value == label)
+            if self.mode_path is None:
+                raise OSError("Không tìm thấy thư mục cài đặt.")
+            save_mode(self.mode_path, mode)
+        except (OSError, ValueError, StopIteration) as exc:
+            self.mode_error = str(exc) or "Chế độ không hợp lệ."
+            self.status.set("Không lưu được chế độ nội dung.")
+            self.detail.set(self.mode_error)
             return
-        self.status.set("Đã lưu cấu hình Azure Translator.")
-        self.detail.set("Khóa và vùng được lưu trong Windows Credential Manager.")
-
-    def delete_translator(self):
-        if not messagebox.askyesno("Xóa cấu hình dịch?", "Xóa khóa Azure đã lưu trên máy?", parent=self.settings):
-            return
-        try:
-            self.translator_store.delete()
-        except TokenStoreError as exc:
-            self.status.set("Không xóa được cấu hình dịch.")
-            self.detail.set(str(exc))
-            return
-        self.saved_translator = None
-        self.translator_region.set("")
-        self.translator_key.set("")
-        self.status.set("Đã xóa cấu hình dịch.")
+        self.mode_error = None
+        self.status.set("Đã lưu chế độ nội dung.")
+        self.detail.set(label + ".")
 
     def save_x_token(self):
         try:
@@ -379,21 +372,19 @@ class App(tk.Tk):
             if not 0 <= index < len(self.channels):
                 raise ValueError("Hãy chọn kênh Telegram trước khi theo dõi.")
             telegram = validate_telegram_settings(self.telegram_token.get(), self.channels[index]["id"])
-            translator = self._translator_credentials()
+            mode = self._content_mode()
             x_token = validate_x_token(self.x_token.get())
             folder = Path(self.folder.get())
             if not folder.is_dir():
                 raise ValueError("Thư mục lưu không tồn tại. Hãy chọn lại thư mục.")
             self._save_token_if_changed(telegram[0])
-            if translator != self.saved_translator:
-                self.saved_translator = self.translator_store.save(translator)
             if x_token != self.saved_x_token:
                 self.saved_x_token = self.x_token_store.save(x_token)
         except (ValueError, TokenStoreError) as exc:
             self.status.set("Chưa thể theo dõi lượt thích.")
             self.detail.set(str(exc))
             return
-        self.monitor_settings = telegram[1]
+        self.monitor_settings = (telegram[1], mode)
         self.monitor = LikeMonitor(x_token, self.events)
         self.monitor_running = True
         self.monitor_ready = False
@@ -413,11 +404,10 @@ class App(tk.Tk):
     def _start_queued_like(self):
         if not self.monitor_running or not self.monitor_ready or self.busy or self.post_retry is not None or not self.like_queue:
             return
-        post, channel = self.like_queue[0]
+        post, (channel, mode) = self.like_queue[0]
         try:
             folder = Path(self.folder.get())
             telegram = validate_telegram_settings(self.telegram_token.get(), channel)
-            translator = self._translator_credentials()
             if not folder.is_dir():
                 raise ValueError("Thư mục lưu không tồn tại. Hãy chọn lại thư mục.")
         except ValueError as exc:
@@ -433,7 +423,7 @@ class App(tk.Tk):
         self.status.set("Đang xử lý bài X đã thích…")
         self.detail.set(f"Đang tải {post.url} và đăng tới {telegram[1]}.")
         self.progress_value.set(0)
-        threading.Thread(target=self._download, args=(post.url, folder, telegram, translator, post.text), daemon=True).start()
+        threading.Thread(target=self._download, args=(post.url, folder, telegram, mode, post.text), daemon=True).start()
 
     def save_bot_token(self):
         try:
@@ -621,7 +611,7 @@ class App(tk.Tk):
             if not folder.is_dir():
                 raise ValueError("Thư mục lưu không tồn tại. Hãy chọn lại thư mục.")
             telegram = None
-            translator = None
+            mode = None
             x_token = None
             if not download_only:
                 if self.channel_manager is not None and self.channel_manager.winfo_exists():
@@ -630,7 +620,7 @@ class App(tk.Tk):
                 if not 0 <= index < len(self.channels):
                     raise ValueError("Hãy chọn kênh Telegram đã lưu hoặc nhấn Quản lý để thêm kênh.")
                 telegram = validate_telegram_settings(self.telegram_token.get(), self.channels[index]["id"])
-                translator = self._translator_credentials()
+                mode = self._content_mode()
                 x_token = validate_x_token(self.x_token.get())
         except ValueError as exc:
             self.status.set("Chưa thể tải video.")
@@ -646,8 +636,6 @@ class App(tk.Tk):
         if telegram:
             try:
                 self._save_token_if_changed(telegram[0])
-                if translator != self.saved_translator:
-                    self.saved_translator = self.translator_store.save(translator)
                 if x_token != self.saved_x_token:
                     self.saved_x_token = self.x_token_store.save(x_token)
             except TokenStoreError as exc:
@@ -665,7 +653,7 @@ class App(tk.Tk):
         self.status.set("Đang lấy video từ X…")
         self.detail.set("Vui lòng đợi. Tốc độ phụ thuộc vào kết nối và X.")
         self.progress_value.set(0)
-        threading.Thread(target=self._download, args=(url, folder, telegram, translator, None, x_token), daemon=True).start()
+        threading.Thread(target=self._download, args=(url, folder, telegram, mode, None, x_token), daemon=True).start()
 
     def _begin(self):
         self.busy = True
@@ -675,13 +663,10 @@ class App(tk.Tk):
         self.download_only_button.config(state="disabled")
         self.token_entry.config(state="disabled")
         self.channel_entry.config(state="disabled")
+        self.mode_entry.config(state="disabled")
         self.manage_button.config(state="disabled")
         self.save_token_button.config(state="disabled")
         self.delete_token_button.config(state="disabled")
-        self.region_entry.config(state="disabled")
-        self.translator_entry.config(state="disabled")
-        self.save_translator_button.config(state="disabled")
-        self.delete_translator_button.config(state="disabled")
         self.x_token_entry.config(state="disabled")
         self.save_x_token_button.config(state="disabled")
         self.delete_x_token_button.config(state="disabled")
@@ -698,7 +683,13 @@ class App(tk.Tk):
             if retry.sent == 0 and 0 <= index < len(self.channels):
                 retry = replace(retry, channel=self.channels[index]["id"])
             token, _ = validate_telegram_settings(self.telegram_token.get(), retry.channel)
-            translator = None if retry.translated or not retry.text else self._translator_credentials()
+            if retry.sent == 0:
+                mode = self._content_mode()
+                if mode != retry.mode:
+                    if retry.prepared and retry.original_text is None:
+                        raise ValueError("Không còn nội dung gốc để đổi chế độ. Hãy tải lại bài viết.")
+                    retry = replace(retry, mode=mode, text=retry.original_text if retry.prepared else retry.text,
+                                    prepared=False, original_text=None)
             for path in retry.paths[retry.sent:]:
                 if not path.is_file():
                     raise ValueError(f"Không tìm thấy tệp: {path}. Hãy tải lại video.")
@@ -716,8 +707,6 @@ class App(tk.Tk):
             return
         try:
             self._save_token_if_changed(token)
-            if translator and translator != self.saved_translator:
-                self.saved_translator = self.translator_store.save(translator)
         except TokenStoreError as exc:
             self.status.set("Không lưu được token.")
             self.detail.set(str(exc))
@@ -726,9 +715,9 @@ class App(tk.Tk):
         self._begin()
         self.status.set("Đang thử đăng lại lên Telegram…")
         self.detail.set(f"Đã xác nhận {retry.sent}/{len(retry.paths)} video.")
-        threading.Thread(target=self._upload, args=(retry, token, translator), daemon=True).start()
+        threading.Thread(target=self._upload, args=(retry, token), daemon=True).start()
 
-    def _download(self, url, folder, telegram, translator=None, text_override=None, x_token=None):
+    def _download(self, url, folder, telegram, mode=TRANSLATE, text_override=None, x_token=None):
         completed = []
 
         def hook(data):
@@ -770,19 +759,18 @@ class App(tk.Tk):
             return
 
         if telegram:
-            self._upload(PostRetry(tuple(completed), 0, url, telegram[1], text), telegram[0], translator)
+            self._upload(PostRetry(tuple(completed), 0, url, telegram[1], text, mode=mode), telegram[0])
         else:
             self.events.put(("done", (completed, False)))
 
-    def _upload(self, retry, token, translator=None):
+    def _upload(self, retry, token):
         self.events.put(("uploading", retry.paths))
         sent = retry.sent
         text_sent = retry.text_sent
         try:
-            if retry.text and not retry.translated:
-                if not translator:
-                    raise TranslationError("Hãy cấu hình Azure Translator trong Cài đặt rồi thử lại.")
-                retry = replace(retry, text=translate_to_english(retry.text, translator), translated=True)
+            if retry.text and not retry.prepared:
+                retry = replace(retry, text=process_post_text(retry.text, retry.mode),
+                                original_text=retry.text, prepared=True)
             caption, remaining_text = split_post_text(retry.text, retry.url)
             if sent == 0:
                 send_video(token, retry.channel, retry.paths[0], caption)
@@ -813,8 +801,8 @@ class App(tk.Tk):
                     self.status.set("Đang hoàn tất…")
                     self.detail.set("Đang lưu tệp vào thư mục đã chọn.")
                 elif kind == "uploading":
-                    self.status.set("Đang đăng lên Telegram…")
-                    self.detail.set(f"Đã tải {len(value)} video. Vui lòng đợi gửi lên kênh.")
+                    self.status.set("Đang xử lý nội dung và đăng…")
+                    self.detail.set(f"Đã tải {len(value)} video. Gói dịch có thể được tải trong lần đầu.")
                     self.last_file = value[-1]
                     self.reveal_button.config(state="normal")
                 elif kind == "done":
@@ -885,13 +873,10 @@ class App(tk.Tk):
         self.download_only_button.config(state="normal")
         self.token_entry.config(state="normal")
         self.channel_entry.config(state="readonly")
+        self.mode_entry.config(state="readonly")
         self.manage_button.config(state="normal")
         self.save_token_button.config(state="normal")
         self.delete_token_button.config(state="normal")
-        self.region_entry.config(state="normal")
-        self.translator_entry.config(state="normal")
-        self.save_translator_button.config(state="normal")
-        self.delete_translator_button.config(state="normal")
         self.x_token_entry.config(state="normal")
         self.save_x_token_button.config(state="normal")
         self.delete_x_token_button.config(state="normal")
