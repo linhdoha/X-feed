@@ -36,9 +36,9 @@ class SystemTrayTests(unittest.TestCase):
     def test_tray_displays_current_name(self):
         with patch("tray.WindowsTrayIcon") as icon_factory:
             tray = SystemTray(queue.Queue())
-            self.assertEqual(icon_factory.call_args.args[2], "ClipRelay")
+            self.assertEqual(icon_factory.call_args.args[2], "Veyra")
             tray.notify("Lỗi")
-            icon_factory.return_value.notify.assert_called_once_with("Lỗi", "ClipRelay")
+            icon_factory.return_value.notify.assert_called_once_with("Lỗi", "Veyra")
 
     def test_icon_loads_from_bundled_file_without_temporary_file(self):
         icon = object.__new__(WindowsTrayIcon)

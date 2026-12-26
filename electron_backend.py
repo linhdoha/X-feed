@@ -178,7 +178,7 @@ class Service:
             try:
                 function(*args)
             except Exception as exc:
-                print(f"ClipRelay worker failed: {type(exc).__name__}", file=sys.stderr, flush=True)
+                print(f"Veyra worker failed: {type(exc).__name__}", file=sys.stderr, flush=True)
                 self.events.put(("error", "Tác vụ gặp lỗi nội bộ. Hãy thử lại."))
         threading.Thread(target=run, daemon=True).start()
 

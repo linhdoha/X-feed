@@ -6,6 +6,7 @@ const readline = require("node:readline");
 const { pathToFileURL } = require("node:url");
 const { readLink } = require("./clipboard");
 
+app.setPath("userData", path.join(app.getPath("appData"), "ClipRelay"));
 const root = path.resolve(__dirname, "..");
 const icon = app.isPackaged
   ? path.join(process.resourcesPath, "app.ico")
@@ -38,7 +39,7 @@ function startBackend() {
     stdio: ["pipe", "pipe", "pipe"],
     env: { ...process.env, PYTHONIOENCODING: "utf-8" },
   });
-  backend.stderr.on("data", (chunk) => console.error("ClipRelay backend:", chunk.toString()));
+  backend.stderr.on("data", (chunk) => console.error("Veyra backend:", chunk.toString()));
   const lines = readline.createInterface({ input: backend.stdout });
   lines.on("line", (line) => {
     let message;
@@ -51,7 +52,7 @@ function startBackend() {
     if (message.event) {
       if (message.event === "state") currentState = message.data;
       if (message.event === "background_error" && mainWindow && !mainWindow.isVisible() && Notification.isSupported()) {
-        new Notification({ title: "ClipRelay", body: "Đã dừng xử lý tự động. Mở ứng dụng để kiểm tra." }).show();
+        new Notification({ title: "Veyra", body: "Đã dừng xử lý tự động. Mở ứng dụng để kiểm tra." }).show();
       }
       sendToWindow(message.event, message.data);
       return;
@@ -113,7 +114,7 @@ async function requestQuit() {
   try {
     if (currentState && (currentState.busy || currentState.monitorRunning || currentState.canRetry || currentState.queued)) {
       const { response } = await dialog.showMessageBox(mainWindow, {
-        type: "warning", title: "Thoát ClipRelay?", buttons: ["Ở lại", "Thoát"], defaultId: 0, cancelId: 0,
+        type: "warning", title: "Thoát Veyra?", buttons: ["Ở lại", "Thoát"], defaultId: 0, cancelId: 0,
         message: "Theo dõi sẽ dừng; tiến trình và các bài chưa đăng chỉ được giữ khi ứng dụng còn chạy.",
       });
       if (response !== 1) return;
@@ -129,7 +130,7 @@ async function requestQuit() {
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1120, height: 800, minWidth: 720, minHeight: 610,
-    backgroundColor: "#14212c", title: "ClipRelay", icon, autoHideMenuBar: true,
+    backgroundColor: "#14212c", title: "Veyra", icon, autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
@@ -151,7 +152,7 @@ function createWindow() {
 
 function createTray() {
   tray = new Tray(icon);
-  tray.setToolTip("ClipRelay");
+  tray.setToolTip("Veyra");
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: "Mở ứng dụng", click: () => { mainWindow.show(); mainWindow.focus(); } },
     { label: "Thoát", click: requestQuit },

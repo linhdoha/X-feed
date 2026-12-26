@@ -35,9 +35,9 @@ $ErrorActionPreference = "Continue"
     --collect-all minisbd (Join-Path $root "electron_backend.py")
 if ($LASTEXITCODE -ne 0) { throw "Python backend build failed." }
 $electronVersion = (Get-Content (Join-Path $root "package.json") -Raw | ConvertFrom-Json).devDependencies.electron
-& $packager (Join-Path $root "electron") ClipRelay --platform=win32 --arch=x64 `
+& $packager (Join-Path $root "electron") Veyra --platform=win32 --arch=x64 `
     "--electron-version=$electronVersion" --asar --no-prune "--icon=$icon" `
     "--extra-resource=$(Join-Path $backendOutput 'ClipRelayBackend')" `
     "--extra-resource=$icon" "--out=$(Join-Path $outputPath 'app')"
 if ($LASTEXITCODE -ne 0) { throw "Electron packaging failed." }
-Write-Host "Built: $(Join-Path $outputPath 'app\ClipRelay-win32-x64\ClipRelay.exe')"
+Write-Host "Built: $(Join-Path $outputPath 'app\Veyra-win32-x64\Veyra.exe')"

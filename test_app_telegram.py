@@ -387,8 +387,8 @@ class TelegramUiTests(unittest.TestCase):
         self.window.open_settings()
         self.window.settings.geometry("600x620")
         self.window.update()
-        self.assertEqual(self.window.title(), "ClipRelay")
-        self.assertIn("ClipRelay", self.window.settings.title())
+        self.assertEqual(self.window.title(), "Veyra")
+        self.assertIn("Veyra", self.window.settings.title())
         for parent, widget in (
             (self.window, self.window.download_button),
             (self.window, self.window.download_only_button),

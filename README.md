@@ -1,4 +1,4 @@
-# ClipRelay
+# Veyra
 
 Ứng dụng Windows với giao diện Electron tải video công khai từ X, Instagram, Threads, YouTube, TikTok và Facebook rồi đăng kèm nội dung lên Telegram. Chỉ tải và đăng nội dung bạn có quyền sử dụng; các nền tảng có thể yêu cầu đăng nhập hoặc hạn chế truy cập.
 
@@ -8,7 +8,7 @@ Các tính năng Telegram, dịch và theo dõi được mô tả dưới đây 
 
 Mở **Cài đặt** để cấu hình bot và kênh. Trên màn hình chính, dán link bài viết hoặc video, chọn kênh và chế độ nội dung rồi nhấn **Đăng lên Telegram**. Hỗ trợ các link video/bài viết thông dụng, bao gồm link Threads có đuôi `/media`, YouTube Shorts, TikTok và Facebook Reels; link kênh, trang cá nhân và playlist không được nhận. Link YouTube có playlist chỉ tải video được chọn. Sau khi xử lý thành công, link đã gửi được xóa khỏi ô nhập; nếu có lỗi hoặc bạn đã nhập link khác, ô được giữ nguyên. Video được lưu trên máy; nhấn **Hiện tệp** để chọn tệp cuối trong Explorer. **Chỉ tải video** không cần cấu hình các dịch vụ.
 
-Menu **Giao diện** cho phép chọn Đêm xanh, Sáng, Đá phiến hoặc theo giao diện hệ thống. Lựa chọn được ghi nhớ trên máy. Electron chạy giao diện và khay hệ thống; tiến trình Python cục bộ xử lý video, dịch và Telegram.
+Trong **Cài đặt → Giao diện**, chọn thẻ xem trước Đêm xanh, Sáng, Đá phiến hoặc theo hệ thống. Lựa chọn được ghi nhớ trên máy. Electron chạy giao diện và khay hệ thống; tiến trình Python cục bộ xử lý video, dịch và Telegram.
 
 Khả năng tải thực tế tùy thuộc vào video công khai, khu vực, giới hạn truy cập và hỗ trợ của yt-dlp; ứng dụng không hỗ trợ nhập tài khoản/cookie các nền tảng này. FFmpeg được đóng gói để ghép hình và tiếng khi nguồn cung cấp riêng. Nếu nguồn chỉ cung cấp hình không tiếng, ứng dụng sẽ cảnh báo. Với Threads, ứng dụng lấy video và text từ trang nhúng công khai; những bài không cho nhúng hoặc yêu cầu đăng nhập có thể không tải được.
 
@@ -16,9 +16,9 @@ Thư mục tải được chọn trong **Cài đặt** sẽ được ghi nhớ c
 
 ## Cấu hình Telegram
 
-Tạo bot với [@BotFather](https://t.me/BotFather), thêm bot làm quản trị viên kênh với quyền đăng bài. Trong **Cài đặt**, nhập token bot và nhấn **Quản lý kênh** để thêm, sửa hoặc xóa các kênh theo tên gợi nhớ và `@tên_kênh` công khai hoặc ID kênh riêng tư (ví dụ `-100...`). Danh sách kênh được lưu tại `%LOCALAPPDATA%\X Video Downloader\channels.json`.
+Tạo bot với [@BotFather](https://t.me/BotFather), thêm bot làm quản trị viên kênh với quyền đăng bài. Trong **Cài đặt**, nhập token bot và thêm, sửa hoặc xóa các kênh theo tên gợi nhớ và `@tên_kênh` công khai hoặc ID kênh riêng tư (ví dụ `-100...`). Danh sách kênh được lưu tại `%LOCALAPPDATA%\X Video Downloader\channels.json`.
 
-ClipRelay giữ nguyên vị trí cài đặt và tên mục lưu token của X Video Downloader để dùng lại cấu hình, thư mục tải và thông tin đăng nhập đã lưu.
+Veyra (trước đây là ClipRelay) giữ nguyên thư mục dữ liệu Electron, nơi lưu cấu hình và tên mục lưu token của X Video Downloader để dùng lại lựa chọn giao diện, thư mục tải và thông tin đăng nhập đã lưu.
 
 Bot API giới hạn tải lên 50 MB mỗi tệp; định dạng không phải MP4 được gửi dưới dạng tệp đính kèm. Bài dài được chia giữa chú thích video và các tin nhắn văn bản tiếp theo. Ứng dụng không tự thêm link bài gốc; các link có sẵn trong nội dung được giữ nguyên.
 
@@ -61,6 +61,12 @@ Giao diện Tkinter cũ vẫn có thể chạy bằng `.\.venv\Scripts\python.ex
 
 ## Build ứng dụng Windows
 
-Sau khi cài dependencies như trên, chạy `.\scripts\build-electron.ps1`. Script tạo một thư mục mới trong `dist`, không ghi đè bản build cũ, và in đường dẫn tới `ClipRelay.exe`. Giữ nguyên toàn bộ thư mục `ClipRelay-win32-x64` cùng tệp EXE; thư mục `backend` cạnh `app` là đầu ra trung gian, không cần phân phối. Có thể chọn đường dẫn mới bằng `.\scripts\build-electron.ps1 -Output dist\ten-thu-muc-moi`.
+Sau khi cài dependencies như trên, chạy `.\scripts\build-electron.ps1`. Script tạo một thư mục mới trong `dist`, không ghi đè bản build cũ, và in đường dẫn tới `Veyra.exe`. Giữ nguyên toàn bộ thư mục `Veyra-win32-x64` cùng tệp EXE; thư mục `backend` cạnh `app` là đầu ra trung gian, không cần phân phối. Có thể chọn đường dẫn mới bằng `.\scripts\build-electron.ps1 -Output dist\ten-thu-muc-moi`.
 
 Backend Python được đóng gói kèm FFmpeg, Argos Translate và các DLL SentencePiece, nên máy chạy bản build không cần cài Python hay Node.js. Gói dịch ngoại tuyến làm tăng dung lượng đáng kể; khả năng tải video phụ thuộc vào nền tảng và phiên bản yt-dlp.
+
+## Nguyên tắc giao diện
+
+- Điều hướng ngang phân biệt rõ thao tác chính và cài đặt; trạng thái tác vụ luôn nằm cạnh luồng xử lý.
+- Dùng chung kiểu nút, trường nhập, khoảng cách và trạng thái chọn; hành động đăng là ưu tiên thị giác chính.
+- Theme có xem trước và hỗ trợ bàn phím, độ tương phản, thu nhỏ cửa sổ và giảm chuyển động.

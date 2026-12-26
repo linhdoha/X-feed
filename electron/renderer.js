@@ -127,7 +127,6 @@ function resetChannelForm() {
 function switchView(view) {
   $("workspace").hidden = view !== "workspace";
   $("settings").hidden = view !== "settings";
-  $("view-title").textContent = view === "workspace" ? "Không gian làm việc" : "Cài đặt";
   document.querySelectorAll(".nav-item").forEach((button) => {
     const active = button.dataset.view === view;
     button.classList.toggle("active", active);
@@ -139,7 +138,7 @@ function switchView(view) {
 
 window.ClipRelayTheme({
   element: document.documentElement,
-  select: $("theme"),
+  inputs: document.querySelectorAll('input[name="theme"]'),
   media: window.matchMedia("(prefers-color-scheme: light)"),
   storage: localStorage,
   reportError: (message) => { themeError = message; displayErrors(); },

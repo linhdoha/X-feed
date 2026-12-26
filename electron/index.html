@@ -4,43 +4,30 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'">
-  <title>ClipRelay</title>
+  <title>Veyra</title>
   <link rel="stylesheet" href="styles.css">
   <script src="theme.js" defer></script>
   <script src="renderer.js" defer></script>
 </head>
 <body>
   <div class="app">
-    <aside class="sidebar">
+    <header class="app-header">
       <div class="brand">
-        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 42 42"><path d="M12 9v24l19-12z"/><path class="speed" d="M5 14h4M5 28h4"/></svg></span>
-        <div><strong>ClipRelay</strong><span>Video đến Telegram</span></div>
+        <img class="brand-mark" src="brand.svg" alt="">
+        <div><strong>Veyra</strong><span>Video đến Telegram</span></div>
       </div>
-      <nav aria-label="Điều hướng">
-        <button class="nav-item active" data-view="workspace" aria-current="page"><span aria-hidden="true">↗</span> Không gian làm việc</button>
-        <button class="nav-item" data-view="settings"><span aria-hidden="true">⚙</span> Cài đặt</button>
+      <nav class="navigation" aria-label="Điều hướng">
+        <button class="nav-item active" data-view="workspace" aria-current="page">Không gian làm việc</button>
+        <button class="nav-item" data-view="settings">Cài đặt</button>
       </nav>
-      <div class="sidebar-bottom">
-        <span class="presence" aria-hidden="true"></span>
-        <div><strong>Chạy trong khay</strong><p>Đóng cửa sổ để tiếp tục chạy nền.</p></div>
-      </div>
-    </aside>
+    </header>
     <main>
-      <header class="topbar">
-        <span id="view-title">Không gian làm việc</span>
-        <label class="theme-label" for="theme">Giao diện</label>
-        <select id="theme" aria-label="Chọn giao diện">
-          <option value="system">Theo hệ thống</option>
-          <option value="dark">Đêm xanh</option>
-          <option value="light">Sáng</option>
-          <option value="slate">Đá phiến</option>
-        </select>
-      </header>
       <div id="global-error" class="global-error" role="alert" hidden></div>
       <section id="workspace" class="view">
         <div class="intro">
-          <h1>Từ link đến kênh.</h1>
-          <p>Đưa video và nội dung bạn chọn đến Telegram, hoặc lưu về máy.</p>
+          <div><h1>Từ link đến kênh</h1>
+          <p>Đưa video và nội dung bạn chọn đến Telegram, hoặc lưu về máy.</p></div>
+          <div class="tray-note"><span class="presence" aria-hidden="true"></span> Tiếp tục chạy trong khay khi đóng cửa sổ</div>
         </div>
         <div class="workspace-grid">
           <div class="work-column">
@@ -90,7 +77,31 @@
         </div>
       </section>
       <section id="settings" class="view" hidden>
-        <div class="intro"><h1>Cài đặt.</h1><p>Kết nối dịch vụ và chọn nơi lưu video của bạn.</p></div>
+        <div class="intro"><div><h1>Cài đặt</h1><p>Cá nhân hóa giao diện, kết nối dịch vụ và chọn nơi lưu video.</p></div></div>
+        <div class="settings-section">
+          <div class="settings-heading"><h2>Giao diện</h2><p>Chọn giao diện phù hợp với không gian làm việc của bạn.</p></div>
+          <fieldset class="settings-content theme-choices">
+            <legend>Chọn giao diện</legend>
+            <div class="theme-grid">
+              <label class="theme-option">
+                <input type="radio" name="theme" value="system">
+                <span class="theme-card"><span class="theme-preview theme-system" aria-hidden="true"><i></i><i></i><i></i></span><strong>Theo hệ thống</strong><small>Tự đổi sáng / tối</small></span>
+              </label>
+              <label class="theme-option">
+                <input type="radio" name="theme" value="dark">
+                <span class="theme-card"><span class="theme-preview theme-dark" aria-hidden="true"><i></i><i></i><i></i></span><strong>Đêm xanh</strong><small>Dịu mắt, tập trung</small></span>
+              </label>
+              <label class="theme-option">
+                <input type="radio" name="theme" value="light">
+                <span class="theme-card"><span class="theme-preview theme-light" aria-hidden="true"><i></i><i></i><i></i></span><strong>Sáng</strong><small>Rõ ràng, thoáng đãng</small></span>
+              </label>
+              <label class="theme-option">
+                <input type="radio" name="theme" value="slate">
+                <span class="theme-card"><span class="theme-preview theme-slate" aria-hidden="true"><i></i><i></i><i></i></span><strong>Đá phiến</strong><small>Trầm, tương phản ấm</small></span>
+              </label>
+            </div>
+          </fieldset>
+        </div>
         <div class="settings-section">
           <div class="settings-heading"><h2>Telegram</h2><p>Token được lưu trong Windows Credential Manager.</p></div>
           <div class="settings-content">

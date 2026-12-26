@@ -4,7 +4,9 @@ const initializeTheme = require("./theme");
 
 function setup(saved = null, isLight = false, failSave = false) {
   const element = { dataset: {} };
-  const select = { value: "", addEventListener(_name, fn) { this.change = fn; } };
+  const inputs = ["system", "dark", "light", "slate"].map((value) => ({
+    value, checked: false, addEventListener(_name, fn) { this.change = fn; },
+  }));
   const media = { matches: isLight, addEventListener(_name, fn) { this.change = fn; } };
   const values = new Map(saved ? [["cliprelay-theme", saved]] : []);
   const errors = [];
@@ -15,16 +17,19 @@ function setup(saved = null, isLight = false, failSave = false) {
       values.set(key, value);
     },
   };
-  initializeTheme({ element, select, media, storage, reportError: (message) => errors.push(message) });
-  return { element, select, media, values, errors };
+  initializeTheme({ element, inputs, media, storage, reportError: (message) => errors.push(message) });
+  return { element, inputs, media, values, errors };
 }
 
 test("saved theme is applied and changing it persists", () => {
   const ui = setup("slate");
   assert.equal(ui.element.dataset.theme, "slate");
-  ui.select.value = "light";
-  ui.select.change();
+  assert.equal(ui.inputs.find((input) => input.value === "slate").checked, true);
+  const light = ui.inputs.find((input) => input.value === "light");
+  light.checked = true;
+  light.change();
   assert.equal(ui.element.dataset.theme, "light");
+  assert.deepEqual(ui.inputs.filter((input) => input.checked).map((input) => input.value), ["light"]);
   assert.equal(ui.values.get("cliprelay-theme"), "light");
 });
 
@@ -39,8 +44,9 @@ test("system theme follows OS changes and rejects invalid stored values", () => 
 
 test("a failed theme save is reported instead of silently ignored", () => {
   const ui = setup(null, false, true);
-  ui.select.value = "slate";
-  ui.select.change();
+  const slate = ui.inputs.find((input) => input.value === "slate");
+  slate.checked = true;
+  slate.change();
   assert.equal(ui.element.dataset.theme, "slate");
   assert.match(ui.errors[0], /Không lưu được/);
 });

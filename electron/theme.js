@@ -3,7 +3,7 @@
   else root.ClipRelayTheme = factory();
 })(globalThis, function () {
   const choices = new Set(["system", "dark", "light", "slate"]);
-  return function initializeTheme({ element, select, media, storage, reportError }) {
+  return function initializeTheme({ element, inputs, media, storage, reportError }) {
     let selected = "dark";
     try {
       const saved = storage.getItem("cliprelay-theme");
@@ -13,20 +13,22 @@
     }
     function apply() {
       element.dataset.theme = selected === "system" ? (media.matches ? "light" : "dark") : selected;
-      select.value = selected;
+      for (const input of inputs) input.checked = input.value === selected;
     }
     apply();
-    select.addEventListener("change", () => {
-      if (!choices.has(select.value)) return;
-      selected = select.value;
-      apply();
-      try {
-        storage.setItem("cliprelay-theme", selected);
-        reportError("");
-      } catch {
-        reportError("Không lưu được lựa chọn giao diện.");
-      }
-    });
+    for (const input of inputs) {
+      input.addEventListener("change", () => {
+        if (!input.checked || !choices.has(input.value)) return;
+        selected = input.value;
+        apply();
+        try {
+          storage.setItem("cliprelay-theme", selected);
+          reportError("");
+        } catch {
+          reportError("Không lưu được lựa chọn giao diện.");
+        }
+      });
+    }
     media.addEventListener("change", () => { if (selected === "system") apply(); });
   };
 });

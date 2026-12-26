@@ -147,7 +147,7 @@ class App(tk.Tk):
         if os.name == "nt":
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("XVideoDownloader.Desktop")
         super().__init__()
-        self.title("ClipRelay")
+        self.title("Veyra")
         self.iconbitmap(default=str(ICON_PATH))
         self.configure(bg=BG)
         self.geometry("760x720")
@@ -310,7 +310,7 @@ class App(tk.Tk):
         mark.pack(side="left")
         brand = tk.Frame(header, bg=BG)
         brand.pack(side="left", padx=12)
-        tk.Label(brand, text="ClipRelay", font=("Segoe UI", 17, "bold"), fg=INK, bg=BG, anchor="w").pack(fill="x")
+        tk.Label(brand, text="Veyra", font=("Segoe UI", 17, "bold"), fg=INK, bg=BG, anchor="w").pack(fill="x")
         tk.Label(brand, text="VIDEO  →  TELEGRAM", font=("Segoe UI", 8, "bold"), fg=MUTED, bg=BG, anchor="w").pack(fill="x")
         self.settings_button = self._button(header, "Cài đặt", self.open_settings, padx=16, pady=6)
         self.settings_button.pack(side="right")
@@ -380,7 +380,7 @@ class App(tk.Tk):
         self.reveal_button.pack(side="right", padx=(0, 6))
 
         self.settings = tk.Toplevel(self)
-        self.settings.title("Cài đặt · ClipRelay")
+        self.settings.title("Cài đặt · Veyra")
         self.settings.geometry("660x650")
         self.settings.minsize(600, 620)
         self.settings.configure(bg=BG, padx=28, pady=22)
