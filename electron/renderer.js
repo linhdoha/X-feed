@@ -8,9 +8,82 @@ let backendFailed = false;
 let themeError = "";
 let commandError = "";
 let storageError = "";
+let edgeInboxError = "";
+let browserLinks = [];
+
+function renderEdgeLinks() {
+  const list = $("edge-link-list");
+  list.replaceChildren();
+  for (const post of browserLinks) {
+    const item = document.createElement("li");
+    const details = document.createElement("div");
+    const source = document.createElement("strong");
+    const url = document.createElement("span");
+    source.textContent = post.source;
+    url.textContent = post.url;
+    url.title = post.url;
+    details.append(source, url);
+    const actions = document.createElement("div");
+    const use = document.createElement("button");
+    use.className = "text-button";
+    use.textContent = "Dùng link";
+    use.disabled = Boolean(state?.busy);
+    use.addEventListener("click", () => {
+      if ($("url").value.trim()) {
+        showError("Hãy xử lý hoặc xóa link hiện tại trước khi dùng link từ Edge.");
+        $("url").focus();
+        return;
+      }
+      $("url").value = post.url;
+      browserLinks = browserLinks.filter((entry) => entry.id !== post.id);
+      saveBrowserLinks();
+      showError("");
+      renderEdgeLinks();
+      $("url").focus();
+    });
+    const remove = document.createElement("button");
+    remove.className = "text-button";
+    remove.textContent = "Bỏ";
+    remove.addEventListener("click", () => {
+      browserLinks = browserLinks.filter((entry) => entry.id !== post.id);
+      saveBrowserLinks();
+      renderEdgeLinks();
+    });
+    actions.append(use, remove);
+    item.append(details, actions);
+    list.append(item);
+  }
+  $("edge-inbox").hidden = browserLinks.length === 0;
+}
+
+function saveBrowserLinks() {
+  try {
+    localStorage.setItem("veyra-edge-inbox", JSON.stringify(browserLinks));
+    edgeInboxError = "";
+  } catch {
+    edgeInboxError = "Không lưu được danh sách link từ Edge trên máy này.";
+  }
+  displayErrors();
+}
+
+function loadBrowserLinks() {
+  try {
+    const saved = localStorage.getItem("veyra-edge-inbox");
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (!Array.isArray(parsed)) throw new Error("Invalid inbox.");
+      browserLinks = parsed.filter((post) =>
+        post && typeof post.id === "string" && typeof post.url === "string" &&
+        typeof post.source === "string" && Number.isFinite(post.receivedAt)).slice(-500);
+    }
+  } catch {
+    edgeInboxError = "Không thể đọc danh sách link Edge đã lưu.";
+  }
+  renderEdgeLinks();
+}
 
 function displayErrors() {
-  const text = [commandError, themeError, storageError].filter(Boolean).join(" ");
+  const text = [commandError, themeError, storageError, edgeInboxError].filter(Boolean).join(" ");
   $("global-error").textContent = text;
   $("global-error").hidden = !text;
 }
@@ -197,9 +270,48 @@ $("save-channel").addEventListener("click", async () => {
   if (await perform("set_channels", { channels })) resetChannelForm();
 });
 $("cancel-channel").addEventListener("click", resetChannelForm);
+loadBrowserLinks();
+$("clear-edge-inbox").addEventListener("click", async () => {
+  if (!await window.cliprelay.confirm("clearEdgeInbox")) return;
+  browserLinks = [];
+  saveBrowserLinks();
+  renderEdgeLinks();
+});
+$("edge-pair").addEventListener("click", async () => {
+  try {
+    $("edge-pairing-token").value = await window.cliprelay.edgePairingToken();
+    $("edge-pairing-token").hidden = false;
+    $("edge-pairing-token").focus();
+    $("edge-pairing-token").select();
+  } catch (error) {
+    showError(errorText(error));
+  }
+});
+$("edge-pair-rotate").addEventListener("click", async () => {
+  if (!await window.cliprelay.confirm("rotateEdgePairing")) return;
+  try {
+    $("edge-pairing-token").value = await window.cliprelay.rotateEdgePairing();
+    $("edge-pairing-token").hidden = false;
+    $("edge-pairing-token").focus();
+    $("edge-pairing-token").select();
+  } catch (error) {
+    showError(errorText(error));
+  }
+});
+window.cliprelay.edgeBridgeStatus().then((status) => {
+  $("edge-bridge-status").textContent = status;
+}).catch((error) => {
+  $("edge-bridge-status").textContent = errorText(error);
+});
 window.cliprelay.onEvent(({ event, data }) => {
   if (event === "state") render(data);
   else if (event === "clear_url" && $("url").value === data) $("url").value = "";
+  else if (event === "edge_like" && data && !browserLinks.some((post) => post.id === data.id)) {
+    browserLinks.push(data);
+    browserLinks = browserLinks.slice(-500);
+    saveBrowserLinks();
+    renderEdgeLinks();
+  }
   else if (event === "backend_error" || event === "protocol_error") {
     backendFailed = true;
     showError(data);

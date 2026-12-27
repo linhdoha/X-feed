@@ -1,12 +1,15 @@
-const { app, BrowserWindow, clipboard, dialog, ipcMain, Notification, shell, Tray, Menu } = require("electron");
+const { app, BrowserWindow, clipboard, dialog, ipcMain, Notification, safeStorage, shell, Tray, Menu } = require("electron");
+const { randomBytes } = require("node:crypto");
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const readline = require("node:readline");
 const { pathToFileURL } = require("node:url");
 const { readLink } = require("./clipboard");
+const { createEdgeBridge } = require("./edge-bridge");
 
 app.setPath("userData", path.join(app.getPath("appData"), "ClipRelay"));
+const edgeTokenPath = path.join(app.getPath("userData"), "edge-extension-token.dat");
 const root = path.resolve(__dirname, "..");
 const icon = app.isPackaged
   ? path.join(process.resourcesPath, "app.ico")
@@ -23,6 +26,9 @@ let currentState;
 let nextId = 0;
 let isQuitting = false;
 let requestingQuit = false;
+let edgeBridge;
+let edgeBridgeStatus = "Đang khởi động cầu nối Edge…";
+const pendingEdgeLinks = [];
 const pending = new Map();
 
 function sendToWindow(event, data) {
@@ -102,6 +108,56 @@ function command(method, params = {}) {
   });
 }
 
+function loadEdgeToken() {
+  if (!fs.existsSync(edgeTokenPath)) return null;
+  if (!safeStorage.isEncryptionAvailable()) {
+    throw new Error("Windows Credential Manager chưa sẵn sàng để mở mã ghép đôi Edge.");
+  }
+  return safeStorage.decryptString(fs.readFileSync(edgeTokenPath));
+}
+
+function getEdgeToken() {
+  if (!safeStorage.isEncryptionAvailable()) {
+    throw new Error("Không thể mã hóa mã ghép đôi trên thiết bị này.");
+  }
+  const saved = loadEdgeToken();
+  if (saved) return saved;
+  const token = randomBytes(32).toString("hex");
+  fs.mkdirSync(path.dirname(edgeTokenPath), { recursive: true });
+  fs.writeFileSync(edgeTokenPath, safeStorage.encryptString(token));
+  return token;
+}
+
+function rotateEdgeToken() {
+  if (!safeStorage.isEncryptionAvailable()) {
+    throw new Error("Không thể mã hóa mã ghép đôi trên thiết bị này.");
+  }
+  const token = randomBytes(32).toString("hex");
+  fs.mkdirSync(path.dirname(edgeTokenPath), { recursive: true });
+  fs.writeFileSync(edgeTokenPath, safeStorage.encryptString(token));
+  return token;
+}
+
+function receiveEdgeLike(post) {
+  const entry = { ...post, receivedAt: Date.now() };
+  if (!mainWindow || mainWindow.webContents.isLoading()) pendingEdgeLinks.push(entry);
+  else sendToWindow("edge_like", entry);
+  if (mainWindow && !mainWindow.isVisible() && Notification.isSupported()) {
+    new Notification({ title: "Veyra", body: `Đã nhận link Like từ ${post.source}. Mở Veyra để xử lý.` }).show();
+  }
+}
+
+async function startEdgeBridge() {
+  edgeBridge = createEdgeBridge({ tokenProvider: loadEdgeToken, onLike: receiveEdgeLike });
+  try {
+    await edgeBridge.listen();
+    edgeBridgeStatus = "Cầu nối Edge đang chạy trên máy này.";
+  } catch (error) {
+    edgeBridgeStatus = `Không khởi động được cầu nối Edge: ${error.message}`;
+    console.error(edgeBridgeStatus);
+  }
+}
+
 function trusted(event) {
   return mainWindow && event.sender === mainWindow.webContents &&
     event.senderFrame === mainWindow.webContents.mainFrame &&
@@ -120,6 +176,7 @@ async function requestQuit() {
       if (response !== 1) return;
     }
     isQuitting = true;
+    if (edgeBridge) await edgeBridge.close();
     if (backend && !backend.stdin.destroyed) backend.stdin.end();
     app.quit();
   } finally {
@@ -147,6 +204,9 @@ function createWindow() {
       else requestQuit();
     }
   });
+  mainWindow.webContents.once("did-finish-load", () => {
+    for (const post of pendingEdgeLinks.splice(0)) sendToWindow("edge_like", post);
+  });
   mainWindow.loadFile(path.join(__dirname, "index.html"));
 }
 
@@ -163,6 +223,18 @@ function createTray() {
 ipcMain.handle("command", async (event, method, params) => {
   if (!trusted(event) || !rendererMethods.has(method)) throw new Error("Yêu cầu không được phép.");
   return command(method, params);
+});
+ipcMain.handle("edge-pairing-token", (event) => {
+  if (!trusted(event)) throw new Error("Yêu cầu không được phép.");
+  return getEdgeToken();
+});
+ipcMain.handle("edge-pairing-rotate", (event) => {
+  if (!trusted(event)) throw new Error("Yêu cầu không được phép.");
+  return rotateEdgeToken();
+});
+ipcMain.handle("edge-bridge-status", (event) => {
+  if (!trusted(event)) throw new Error("Yêu cầu không được phép.");
+  return edgeBridgeStatus;
 });
 ipcMain.handle("paste", (event) => {
   if (!trusted(event)) throw new Error("Yêu cầu không được phép.");
@@ -194,6 +266,8 @@ const confirmations = {
   retry: ["Thử đăng lại?", "Hãy kiểm tra kênh trước: nội dung chưa được xác nhận có thể đã đăng khi kết nối gián đoạn."],
   deleteToken: ["Xóa token?", "Token đã lưu sẽ bị xóa khỏi Windows Credential Manager."],
   deleteChannel: ["Xóa kênh?", "Kênh sẽ bị xóa khỏi danh sách trên máy."],
+  clearEdgeInbox: ["Xóa link đã nhận từ Edge?", "Các link đang chờ trong danh sách Veyra sẽ bị xóa."],
+  rotateEdgePairing: ["Đổi mã ghép đôi Edge?", "Extension đang dùng mã cũ sẽ không thể gửi link cho đến khi bạn cập nhật mã mới."],
 };
 ipcMain.handle("confirm", async (event, key) => {
   if (!trusted(event) || !Object.hasOwn(confirmations, key)) throw new Error("Yêu cầu không được phép.");
@@ -208,9 +282,10 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on("second-instance", () => { if (mainWindow) mainWindow.show(); });
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     app.setAppUserModelId("XVideoDownloader.Desktop");
     Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: "editMenu" }]));
+    await startEdgeBridge();
     startBackend();
     createWindow();
     try {

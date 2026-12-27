@@ -7,6 +7,9 @@ contextBridge.exposeInMainWorld("cliprelay", {
   openFolder: () => ipcRenderer.invoke("open-folder"),
   revealFile: () => ipcRenderer.invoke("reveal-file"),
   confirm: (key) => ipcRenderer.invoke("confirm", key),
+  edgePairingToken: () => ipcRenderer.invoke("edge-pairing-token"),
+  rotateEdgePairing: () => ipcRenderer.invoke("edge-pairing-rotate"),
+  edgeBridgeStatus: () => ipcRenderer.invoke("edge-bridge-status"),
   onEvent: (callback) => {
     ipcRenderer.on("backend-event", (_event, message) => callback(message));
   },

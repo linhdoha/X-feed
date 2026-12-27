@@ -40,6 +40,12 @@ Theo dõi chỉ chạy khi ứng dụng mở, kiểm tra sau mỗi 60 giây **kh
 
 Đóng cửa sổ bằng nút **X** sẽ ẩn ứng dụng vào khay hệ thống, không dừng theo dõi hay tác vụ đang chạy. Nhấp biểu tượng khay hoặc chọn **Mở ứng dụng** để mở lại; chọn **Thoát** trong menu khay để dừng và thoát hẳn. Nếu tính năng tự động gặp lỗi khi cửa sổ đang ẩn, ứng dụng gửi thông báo Windows để mở lại và kiểm tra. Windows có thể xếp biểu tượng trong vùng biểu tượng ẩn.
 
+## Tiện ích Like cho Microsoft Edge
+
+Veyra có extension giải nén để ghi nhận nút Like trên X, Instagram, Threads, YouTube, TikTok và Facebook rồi chuyển link bài viết về ứng dụng đang chạy. Trong **Cài đặt → Tiện ích Edge**, nhấn **Tạo / xem mã ghép đôi**. Trên Edge mở `edge://extensions`, bật **Chế độ nhà phát triển**, chọn **Tải giải nén** và trỏ tới thư mục `edge-extension` trong thư mục build (cùng cấp với `app`) hoặc trong mã nguồn. Mở popup extension, dán mã ghép đôi, nhấn **Lưu**, rồi bật **Theo dõi nút Like**. Tải lại các tab mạng xã hội đang mở sau khi cài extension. Nút **Đổi mã** trong Veyra sẽ thu hồi mã cũ nếu cần ghép đôi lại.
+
+Extension chỉ gửi URL của bài khi bạn chủ động bấm Like; không đọc nội dung bài, thông tin đăng nhập hay token mạng xã hội. Cầu nối chỉ lắng nghe trên `127.0.0.1`; mã ghép đôi được mã hóa trong hồ sơ Veyra và extension giữ cục bộ các link chưa gửi để thử lại khi ứng dụng chưa mở. Link nhận được hiện trong danh sách **Bài đã Like từ Edge**; chọn **Dùng link** rồi tự nhấn **Đăng lên Telegram** hoặc **Chỉ tải video**. Extension không đăng tự động. Bộ chọn nút/link tùy thuộc giao diện từng mạng và có thể cần cập nhật khi nền tảng thay đổi trang.
+
 ## Thử lại khi lỗi
 
 Nếu tải hoặc lấy text lỗi, sửa lỗi rồi thử lại. Nếu đang theo dõi thì ứng dụng dừng, giữ bài lỗi trong hàng chờ và có thể bắt đầu theo dõi lại để thử bài đó. Nếu dịch hoặc đăng Telegram lỗi, các tệp vẫn nằm trên máy; sửa cấu hình rồi nhấn **Thử đăng lại**. Ứng dụng bỏ qua các video và phần text đã được Telegram xác nhận. Nếu chưa video nào được xác nhận, có thể chọn kênh khác trước khi thử lại; nếu đã đăng được một phần, phần còn lại gửi đến kênh ban đầu.
@@ -61,7 +67,7 @@ Giao diện Tkinter cũ vẫn có thể chạy bằng `.\.venv\Scripts\python.ex
 
 ## Build ứng dụng Windows
 
-Sau khi cài dependencies như trên, chạy `.\scripts\build-electron.ps1`. Script tạo một thư mục mới trong `dist`, không ghi đè bản build cũ, và in đường dẫn tới `Veyra.exe`. Giữ nguyên toàn bộ thư mục `Veyra-win32-x64` cùng tệp EXE; thư mục `backend` cạnh `app` là đầu ra trung gian, không cần phân phối. Có thể chọn đường dẫn mới bằng `.\scripts\build-electron.ps1 -Output dist\ten-thu-muc-moi`.
+Sau khi cài dependencies như trên, chạy `.\scripts\build-electron.ps1`. Script tạo một thư mục mới trong `dist`, không ghi đè bản build cũ, và in đường dẫn tới `Veyra.exe` cùng extension Edge trong thư mục `edge-extension`. Giữ nguyên toàn bộ thư mục `Veyra-win32-x64` cùng tệp EXE và thư mục `edge-extension`; thư mục `backend` cạnh `app` là đầu ra trung gian, không cần phân phối. Có thể chọn đường dẫn mới bằng `.\scripts\build-electron.ps1 -Output dist\ten-thu-muc-moi`.
 
 Backend Python được đóng gói kèm FFmpeg, Argos Translate và các DLL SentencePiece, nên máy chạy bản build không cần cài Python hay Node.js. Gói dịch ngoại tuyến làm tăng dung lượng đáng kể; khả năng tải video phụ thuộc vào nền tảng và phiên bản yt-dlp.
 

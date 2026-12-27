@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Veyra Like Inbox</title>
+  <link rel="stylesheet" href="popup.css">
+  <script src="popup.js" defer></script>
+</head>
+<body>
+  <main>
+    <h1>Veyra Like Inbox</h1>
+    <p class="intro">Chuyển link bài viết bạn Like từ Edge tới ứng dụng Veyra đang chạy.</p>
+    <label for="pairing-token">Mã ghép đôi từ Veyra</label>
+    <div class="token-row">
+      <input id="pairing-token" type="password" autocomplete="off" placeholder="Dán mã 64 ký tự">
+      <button id="save-token" class="secondary">Lưu</button>
+    </div>
+    <label class="toggle-row">
+      <input id="enabled" type="checkbox">
+      <span><strong>Theo dõi nút Like</strong><small>Chỉ ghi nhận khi bạn bấm Like.</small></span>
+    </label>
+    <div class="actions">
+      <button id="test-connection" class="secondary">Kiểm tra Veyra</button>
+      <button id="send-pending" class="secondary">Gửi hàng chờ</button>
+    </div>
+    <p id="status" role="status">Đang kiểm tra…</p>
+    <p id="privacy">Chỉ gửi URL bài viết được Like. Không đọc bài, mật khẩu hay token mạng xã hội. Link được giữ cục bộ nếu Veyra chưa mở.</p>
+  </main>
+</body>
+</html>

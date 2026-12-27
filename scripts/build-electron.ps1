@@ -40,4 +40,7 @@ $electronVersion = (Get-Content (Join-Path $root "package.json") -Raw | ConvertF
     "--extra-resource=$(Join-Path $backendOutput 'ClipRelayBackend')" `
     "--extra-resource=$icon" "--out=$(Join-Path $outputPath 'app')"
 if ($LASTEXITCODE -ne 0) { throw "Electron packaging failed." }
+$extensionOutput = Join-Path $outputPath "edge-extension"
+Copy-Item -Recurse -LiteralPath (Join-Path $root "edge-extension") -Destination $extensionOutput
 Write-Host "Built: $(Join-Path $outputPath 'app\Veyra-win32-x64\Veyra.exe')"
+Write-Host "Edge extension: $extensionOutput"

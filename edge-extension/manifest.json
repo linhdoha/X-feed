@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "Veyra Like Inbox",
+  "version": "1.0.0",
+  "description": "Gửi link bài viết bạn đã Like tới Veyra trên máy này.",
+  "permissions": ["alarms", "storage"],
+  "host_permissions": ["http://127.0.0.1:47831/*"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Veyra Like Inbox",
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.x.com/*",
+        "https://*.twitter.com/*",
+        "https://*.instagram.com/*",
+        "https://*.threads.net/*",
+        "https://*.threads.com/*",
+        "https://*.youtube.com/*",
+        "https://youtu.be/*",
+        "https://*.tiktok.com/*",
+        "https://*.facebook.com/*",
+        "https://fb.watch/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

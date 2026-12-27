@@ -1,0 +1,25 @@
+:root {
+  color-scheme: light;
+  font: 13px "Segoe UI", sans-serif;
+  color: #19332f;
+  background: #f0f5f3;
+}
+* { box-sizing: border-box; }
+body { width: 340px; margin: 0; }
+main { padding: 18px; }
+h1 { margin: 0; font-size: 19px; }
+.intro { margin: 6px 0 16px; color: #49645e; line-height: 1.45; }
+label { display: block; margin: 12px 0 6px; font-size: 12px; font-weight: 600; }
+input:not([type="checkbox"]) { min-width: 0; width: 100%; padding: 9px 10px; border: 1px solid #bdcec8; border-radius: 6px; background: #fff; color: #19332f; }
+button { padding: 9px 11px; border: 1px solid #bdcec8; border-radius: 6px; background: #fff; color: #19332f; font: inherit; font-weight: 600; cursor: pointer; }
+button:hover { background: #e3efeb; }
+button:focus-visible, input:focus-visible { outline: 2px solid #12745b; outline-offset: 2px; }
+.token-row, .actions { display: flex; gap: 8px; }
+.token-row input { flex: 1; }
+.toggle-row { display: flex; align-items: flex-start; gap: 9px; margin: 16px 0; }
+.toggle-row input { margin: 2px 0 0; accent-color: #176f59; }
+.toggle-row strong, .toggle-row small { display: block; }
+.toggle-row small { margin-top: 3px; color: #49645e; font-weight: 400; }
+.actions button { flex: 1; }
+#status { min-height: 18px; margin: 12px 0 0; color: #176f59; font-size: 12px; line-height: 1.45; }
+#privacy { margin: 12px 0 0; padding-top: 12px; border-top: 1px solid #bdcec8; color: #49645e; font-size: 11px; line-height: 1.45; }
