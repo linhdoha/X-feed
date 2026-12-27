@@ -2,7 +2,7 @@
   if (typeof module === "object" && module.exports) module.exports = factory();
   else root.ClipRelayTheme = factory();
 })(globalThis, function () {
-  const choices = new Set(["system", "dark", "light", "slate"]);
+  const choices = new Set(["system", "dark", "light", "slate", "aurora", "rose", "forest"]);
   return function initializeTheme({ element, inputs, media, storage, reportError }) {
     let selected = "dark";
     try {

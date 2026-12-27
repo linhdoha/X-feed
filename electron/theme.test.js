@@ -4,7 +4,7 @@ const initializeTheme = require("./theme");
 
 function setup(saved = null, isLight = false, failSave = false) {
   const element = { dataset: {} };
-  const inputs = ["system", "dark", "light", "slate"].map((value) => ({
+  const inputs = ["system", "dark", "light", "slate", "aurora", "rose", "forest"].map((value) => ({
     value, checked: false, addEventListener(_name, fn) { this.change = fn; },
   }));
   const media = { matches: isLight, addEventListener(_name, fn) { this.change = fn; } };
@@ -31,6 +31,20 @@ test("saved theme is applied and changing it persists", () => {
   assert.equal(ui.element.dataset.theme, "light");
   assert.deepEqual(ui.inputs.filter((input) => input.checked).map((input) => input.value), ["light"]);
   assert.equal(ui.values.get("cliprelay-theme"), "light");
+});
+
+test("additional themes can be loaded and persisted", () => {
+  for (const theme of ["aurora", "rose", "forest"]) {
+    const ui = setup(theme);
+    assert.equal(ui.element.dataset.theme, theme);
+    assert.equal(ui.inputs.find((input) => input.value === theme).checked, true);
+
+    const nextTheme = ui.inputs.find((input) => input.value !== theme && input.value !== "system");
+    nextTheme.checked = true;
+    nextTheme.change();
+    assert.equal(ui.element.dataset.theme, nextTheme.value);
+    assert.equal(ui.values.get("cliprelay-theme"), nextTheme.value);
+  }
 });
 
 test("system theme follows OS changes and rejects invalid stored values", () => {

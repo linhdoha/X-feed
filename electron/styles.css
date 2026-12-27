@@ -44,6 +44,51 @@
   --danger: #ffc6bc;
   --focus: #ffdda9;
 }
+:root[data-theme="aurora"] {
+  color-scheme: dark;
+  --background: #17162b;
+  --sidebar: #201f37;
+  --surface: #282640;
+  --field: #33314e;
+  --border: #514d70;
+  --text: #f2efff;
+  --muted: #c4bfdc;
+  --accent: #c5a6ff;
+  --accent-text: #241735;
+  --hover: #3d395a;
+  --danger: #ffc1cf;
+  --focus: #e4d7ff;
+}
+:root[data-theme="rose"] {
+  color-scheme: light;
+  --background: #fff4f5;
+  --sidebar: #ffe8ec;
+  --surface: #fffafb;
+  --field: #fff0f2;
+  --border: #e8c6ce;
+  --text: #472b35;
+  --muted: #775965;
+  --accent: #b84067;
+  --accent-text: #ffffff;
+  --hover: #f8e1e7;
+  --danger: #9c3025;
+  --focus: #9f2752;
+}
+:root[data-theme="forest"] {
+  color-scheme: dark;
+  --background: #10231e;
+  --sidebar: #172e26;
+  --surface: #1c362c;
+  --field: #284338;
+  --border: #3d5d4d;
+  --text: #eff8ef;
+  --muted: #b6d0be;
+  --accent: #b7e36a;
+  --accent-text: #1d2b11;
+  --hover: #304b3d;
+  --danger: #ffd0bc;
+  --focus: #d8f59b;
+}
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--background); color: var(--text); font-size: 14px; }
 button, input, select { font: inherit; }
@@ -140,6 +185,9 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 10p
 .theme-dark { --sample-bg: #14212c; --sample-field: #49616c; --sample-accent: #74e2bd; }
 .theme-light { --sample-bg: #f0f5f3; --sample-field: #bdcec8; --sample-accent: #176f59; border-color: #bdcec8; }
 .theme-slate { --sample-bg: #1e222b; --sample-field: #596777; --sample-accent: #f0c687; }
+.theme-aurora { --sample-bg: #17162b; --sample-field: #514d70; --sample-accent: #c5a6ff; }
+.theme-rose { --sample-bg: #fff4f5; --sample-field: #e8c6ce; --sample-accent: #b84067; border-color: #e8c6ce; }
+.theme-forest { --sample-bg: #10231e; --sample-field: #3d5d4d; --sample-accent: #b7e36a; }
 .field-note { color: var(--muted); font-weight: 400; }
 .channel-heading { margin-top: 26px; }
 .channel-heading span { color: var(--muted); display: block; font-size: 12px; margin-top: 5px; }
