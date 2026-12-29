@@ -13,7 +13,6 @@ from channel_store import load_channels, save_channels
 import electron_backend
 from electron_backend import PostRetry, Service
 from edge_jobs import JobEvents
-from like_monitor import LikedPost
 from mode_store import save_folder, save_mode
 from translator import ORIGINAL, TRANSLATE, TranslationError
 
@@ -70,16 +69,22 @@ class ElectronServiceTests(unittest.TestCase):
         self.assertEqual(self.notifications, [("clear_url", url)])
         self.assertEqual(self.service.last_file, completed)
 
-    def test_download_only_and_monitor_are_independent(self):
+    def test_download_only_does_not_require_telegram(self):
         self.telegram.value = None
         self.service.telegram_token = None
         with patch.object(self.service, "_launch") as launch:
             self.service.start("https://x.com/user/status/123", download_only=True)
         self.assertIsNone(launch.call_args.args[3])
+
+    def test_optional_x_token_is_still_available_for_manual_posts(self):
+        self.service.save_token("x", "oauth-token")
+        self.assertTrue(self.service.state()["hasXToken"])
+        with patch.object(self.service, "_launch") as launch:
+            self.service.start("https://x.com/user/status/123", "@news")
+        self.assertEqual(launch.call_args.args[-1], "oauth-token")
         self.service.busy = False
-        self.service.telegram_token = "123:abc"
-        with self.assertRaisesRegex(ValueError, "OAuth"):
-            self.service.toggle_monitor(True, "@news")
+        self.service.delete_token("x")
+        self.assertFalse(self.service.state()["hasXToken"])
 
     def test_download_telemetry_is_bounded_and_reset_for_new_task(self):
         with patch.object(self.service, "_launch"):
@@ -151,21 +156,6 @@ class ElectronServiceTests(unittest.TestCase):
         self.assertIn("Telegram", self.service.status)
         self.assertIn("xác nhận", self.service.detail)
 
-    def test_monitor_queues_posts_and_keeps_failed_post(self):
-        self.service.x_token = "oauth-token"
-        post = LikedPost("123", "hello", True)
-        with patch("electron_backend.LikeMonitor") as factory, patch.object(self.service, "_launch") as launch:
-            self.service.toggle_monitor(True, "@news")
-            monitor = factory.return_value
-            self.service.handle_event("monitor_ready", monitor)
-            self.service.handle_event("monitor_post", (monitor, post))
-            self.assertTrue(self.service.busy)
-            self.assertEqual(launch.call_args.args[1], post.url)
-            self.service.handle_event("error", "network")
-        self.assertFalse(self.service.monitor_running)
-        self.assertEqual(self.service.like_queue[0][0], post)
-        self.assertEqual(self.notifications[0][0], "background_error")
-
     def test_channel_changes_detect_external_updates(self):
         save_channels(self.channels, [{"name": "External", "id": "@external"}])
         with self.assertRaisesRegex(ValueError, "đã thay đổi"):
@@ -236,6 +226,41 @@ class ElectronServiceTests(unittest.TestCase):
             self.service.edge.preview(job_id)
         self.service.edge.event(job_id, "done", ([video], False, None))
         self.assertEqual((job["status"], job["channel"], job["postedAt"]), ("posted", "@news", posted_at))
+
+    def test_direct_edge_post_reports_real_stages_without_clearing_draft(self):
+        job_id = str(uuid.uuid4())
+        url = "https://x.com/user/status/123"
+        self.service.edge.add(job_id, url, "X", 123)
+        with patch.object(self.service, "_launch"):
+            self.service.start(url, "@news", edge_id=job_id)
+        job = self.service.edge.find(job_id)
+        self.assertEqual(job["manualStage"], "downloading")
+        self.assertIsNone(job["downloadProgress"])
+        self.service.handle_event("progress", 46.5)
+        self.assertEqual(job["downloadProgress"], 46.5)
+        self.service.handle_event("progress", None)
+        self.assertIsNone(job["downloadProgress"])
+        self.service.handle_event("uploading", [self.path / "video.mp4"])
+        self.assertEqual(job["manualStage"], "preparing")
+        self.service.handle_event("sending", None)
+        self.assertEqual(job["manualStage"], "sending")
+        self.service.handle_event("done", ([self.path / "video.mp4"], True, None))
+        self.assertEqual(job["status"], "posted")
+        self.assertNotIn("manualStage", job)
+        self.assertFalse(any(event == "clear_url" for event, _ in self.notifications))
+
+    def test_direct_edge_post_respects_auto_post_and_three_slots(self):
+        job_id = str(uuid.uuid4())
+        url = "https://x.com/user/status/123"
+        self.service.edge.add(job_id, url, "X", 123)
+        self.service.edge.enabled = True
+        with self.assertRaisesRegex(ValueError, "Auto-post"):
+            self.service.start(url, "@news", edge_id=job_id)
+        self.service.edge.enabled = False
+        self.service.edge.running.update({"one", "two", "three"})
+        with self.assertRaisesRegex(ValueError, "3 bài"):
+            self.service.start(url, "@news", edge_id=job_id)
+        self.assertEqual(self.service.edge.find(job_id)["status"], "waiting")
 
     def test_manual_edge_retry_records_the_actual_channel(self):
         self.service.channels.append({"name": "Other", "id": "@other"})
@@ -331,6 +356,7 @@ class ElectronServiceTests(unittest.TestCase):
         requests = [
             {"id": 1, "method": "start", "params": {"url": "invalid", "download_only": True}},
             {"id": 2, "method": "state", "params": {}},
+            {"id": 3, "method": "toggle_monitor", "params": {"enabled": True, "channel": "@news"}},
         ]
         input_stream = TextStream("".join(json.dumps(item) + "\n" for item in requests))
         output_stream = TextStream()
@@ -343,6 +369,8 @@ class ElectronServiceTests(unittest.TestCase):
         replies = {message["id"]: message for message in messages if "id" in message}
         self.assertIn("error", replies[1])
         self.assertEqual(replies[2]["result"]["mode"], ORIGINAL)
+        self.assertNotIn("monitorRunning", replies[2]["result"])
+        self.assertIn("error", replies[3])
         self.assertNotIn("123:abc", output_stream.getvalue())
 
     def test_json_transport_saves_edge_link_before_replying(self):

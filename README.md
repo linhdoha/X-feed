@@ -29,36 +29,32 @@ Bot API giới hạn tải lên 50 MB mỗi tệp; định dạng không phải 
 ## X API và nội dung bài đăng
 
 - **Đăng thủ công không cần OAuth X.** Ứng dụng dùng text do yt-dlp lấy cùng video; text có thể bị rút gọn hoặc mất xuống dòng. Nếu không lấy được text, video vẫn được đăng không có nội dung và ứng dụng thông báo. Riêng bài X, khi có token X, ứng dụng thử lấy text đầy đủ qua API; nếu API lỗi, ứng dụng vẫn đăng bằng text yt-dlp và báo giới hạn. Token X không được dùng cho các nền tảng khác.
-- Để **theo dõi lượt thích**, tạo ứng dụng trong [X Developer Portal](https://developer.x.com/) và cấp quyền truy cập X API phù hợp. Lấy **OAuth 2.0 user access token** cho tài khoản của bạn theo [hướng dẫn OAuth của X](https://docs.x.com/fundamentals/authentication/oauth-2-0/authorization-code) với `tweet.read`, `users.read` và `like.read`, rồi nhập token trong **Settings**. Không dùng app-only bearer token để theo dõi lượt thích. Ứng dụng không tự lấy hoặc làm mới token; khi hết hạn phải nhập token mới. Quyền endpoint, hạn mức và phí của X có thể áp dụng.
-- Chọn **Translate to English** hoặc **Translate to Vietnamese** để tự nhận diện ngôn ngữ và dịch trên máy bằng Argos Translate, **Keep original content** để không dịch, hoặc **Keep English text only** để bỏ phần text được nhận diện là ngôn ngữ khác. Các chế độ vẫn đăng video. Lựa chọn được lưu trên máy và được cố định khi bắt đầu theo dõi.
+- Nếu muốn dùng tùy chọn lấy text X đầy đủ, tạo ứng dụng trong [X Developer Portal](https://developer.x.com/) và lấy OAuth 2.0 user access token có quyền đọc bài viết theo [hướng dẫn của X](https://docs.x.com/fundamentals/authentication/oauth-2-0/authorization-code), rồi nhập trong **Settings → X post content**. Ứng dụng không tự lấy hoặc làm mới token; quyền endpoint, hạn mức và phí của X có thể áp dụng. Extension Edge không cần token này.
+- Chọn **Translate to English** hoặc **Translate to Vietnamese** để tự nhận diện ngôn ngữ và dịch trên máy bằng Argos Translate, **Keep original content** để không dịch, hoặc **Keep English text only** để bỏ phần text được nhận diện là ngôn ngữ khác. Các chế độ vẫn đăng video. Lựa chọn được lưu trên máy và được cố định khi bật Edge Auto-post.
 - Dịch không cần tài khoản và không gửi text tới dịch vụ dịch. Lần đầu gặp một cặp ngôn ngữ, ứng dụng cần kết nối mạng để tải gói Argos và tài nguyên tách câu tương ứng; các lần sau dùng dữ liệu đã cài. Khi không có gói dịch thẳng sang tiếng Việt, ứng dụng dùng tiếng Anh làm ngôn ngữ trung gian và có thể cần tải hai gói. Nếu chưa có gói hoặc tải lỗi, ứng dụng báo lỗi và cho thử lại hoặc đổi sang giữ nguyên nội dung. Chế độ dịch và chế độ chỉ giữ tiếng Anh chọn ngôn ngữ có khả năng cao nhất; chế độ chỉ giữ tiếng Anh bỏ text không thể nhận diện mà không chặn video. Nhận diện và chất lượng dịch không hoàn hảo, đặc biệt với text ngắn hoặc nhiều ngôn ngữ; ứng dụng có thể nhận diện nhầm ngôn ngữ.
 - Trong Electron, bước chuẩn bị nội dung được giới hạn 5 phút và chạy tách biệt trước khi gửi Telegram. Nếu quá thời gian, video đã tải được giữ lại để thử đăng lại hoặc chọn giữ nguyên nội dung. Sau đó giao diện hiển thị riêng bước đang chờ Telegram xác nhận; không thử lại khi bước gửi vẫn đang chạy.
 - Theo mặc định, gói dịch và tệp tải tạm được lưu dưới `%USERPROFILE%\.local\share\argos-translate` và `%USERPROFILE%\.local\cache\argos-translate`. Cần đủ dung lượng trên ổ chứa hồ sơ Windows ngay cả khi ứng dụng nằm trên ổ khác.
 - Token bot và token X được lưu trong Windows Credential Manager của tài khoản Windows hiện tại khi nhấn **Save** hoặc bắt đầu sử dụng. Chúng không được ghi vào danh sách kênh. Có thể xóa từng token trong **Settings**; không chia sẻ token hoặc tài khoản Windows. Nếu phiên bản trước đã lưu khóa Azure, khóa cũ vẫn còn trong Windows Credential Manager và có thể xóa thủ công.
 
-## Theo dõi lượt thích
-
-Chọn kênh rồi bật **Likes monitoring** trong **X likes monitor**. Công tắc hiển thị trạng thái bật/tắt riêng; ứng dụng không tự bật theo dõi khi khởi động lại. Ứng dụng dùng tài khoản ứng với token X, lấy danh sách lượt thích hiện tại làm mốc và chỉ xử lý các bài mới phát hiện sau mốc đó có video đính kèm trực tiếp. Kênh đích được cố định khi bắt đầu theo dõi; tắt và bật lại để đổi kênh. Bài đang xử lý vẫn tiếp tục khi tắt theo dõi. Video và text được xử lý như khi đăng thủ công; các bài chờ được xử lý lần lượt.
-
-Theo dõi chỉ chạy khi ứng dụng mở, kiểm tra sau mỗi 60 giây **không phải tức thời**, và phụ thuộc dữ liệu X API. Lượt thích rồi bỏ thích giữa hai lần kiểm tra, bài không còn trong kết quả API, và hoạt động khi ứng dụng đóng hoặc theo dõi dừng có thể bị bỏ lỡ. Cùng một bài chỉ được xử lý một lần trong một lần chạy theo dõi. Mỗi lần kiểm tra đọc tối đa 10 trang, 100 bài/trang; nếu API còn trang tiếp theo thì ứng dụng dừng và báo lỗi thay vì âm thầm coi là đã kiểm tra đủ. Nhiều trang có thể tốn hạn mức hoặc phí API. Hàng chờ và trạng thái thử lại chỉ tồn tại khi ứng dụng mở.
-
-Đóng cửa sổ bằng nút **X** sẽ ẩn ứng dụng vào khay hệ thống, không dừng theo dõi hay tác vụ đang chạy. Nhấp biểu tượng khay hoặc chọn **Open Veyra** để mở lại; chọn **Quit** trong menu khay để dừng và thoát hẳn. Nếu tính năng tự động gặp lỗi khi cửa sổ đang ẩn, ứng dụng gửi thông báo Windows để mở lại và kiểm tra. Windows có thể xếp biểu tượng trong vùng biểu tượng ẩn.
-
 ## Tiện ích Like cho Microsoft Edge
 
 Veyra có extension giải nén để ghi nhận nút Like trên X, Instagram, Threads, YouTube, TikTok và Facebook rồi chuyển link bài viết về ứng dụng đang chạy. Trong **Settings → Edge extension**, nhấn **Create / show pairing code**. Trên Edge mở `edge://extensions`, bật **Chế độ nhà phát triển**, chọn **Tải giải nén** và trỏ tới thư mục `edge-extension` trong thư mục build (cùng cấp với `app`) hoặc trong mã nguồn. Mở popup extension, dán mã ghép đôi, nhấn **Lưu**, rồi bật **Theo dõi nút Like**. Tải lại các tab mạng xã hội đang mở sau khi cài extension. Nút **Rotate code** trong Veyra sẽ thu hồi mã cũ nếu cần ghép đôi lại.
 
-Extension chỉ gửi URL của bài khi bạn chủ động bấm Like; không gửi nội dung bài, thông tin đăng nhập hay token mạng xã hội. Cầu nối chỉ lắng nghe trên `127.0.0.1`; mã ghép đôi được mã hóa trong hồ sơ Veyra và extension giữ cục bộ các link chưa gửi để thử lại khi ứng dụng chưa mở. Link và lịch sử đăng hiện trong **Edge like history**, được lưu trên máy; chọn **Use link** để tiếp tục đăng hoặc tải thủ công như trước.
+Extension chỉ gửi URL của bài khi bạn chủ động bấm Like; không gửi nội dung bài, thông tin đăng nhập hay token mạng xã hội. Cầu nối chỉ lắng nghe trên `127.0.0.1`; mã ghép đôi được mã hóa trong hồ sơ Veyra và extension giữ cục bộ các link chưa gửi để thử lại khi ứng dụng chưa mở. Link và lịch sử đăng hiện trong **Edge like history**, được lưu trên máy. Khi **Auto-post** tắt, nhấn **Post** ở từng mục để đăng trực tiếp tới kênh và theo chế độ nội dung đang chọn; thao tác này không thay nội dung đang nhập trong ô tạo bài.
 
 Chọn kênh và chế độ nội dung trên màn hình chính, rồi bật **Auto-post** để xử lý các bài đang chờ và lượt Like mới. Kênh và chế độ được cố định khi bật; tắt và bật lại để thay đổi. Tối đa ba bài Edge được tải và đăng song song, độc lập với luồng thủ công; các bước dịch được tuần tự hóa để tránh xung đột cài mô hình. Công tắc tự tắt khi mở lại ứng dụng. Tắt công tắc không hủy các bài đã bắt đầu. Nếu gửi thất bại hoặc ứng dụng bị gián đoạn, kiểm tra kênh trước khi đăng lại để tránh trùng.
 
+Mỗi mục hiển thị trạng thái và tiến trình tải video khi nguồn cung cấp; thanh không xác định cho biết bước đang chạy khi không có phần trăm thực, kể cả lúc chuẩn bị nội dung hoặc chờ Telegram xác nhận. Đây không phải phần trăm của toàn bộ quy trình.
+
 Nhấn **Preview** trên từng bài để tải video và tạo ảnh thu nhỏ; sau khi tải, nhấn ảnh để phóng lớn hoặc **Video** để mở bằng trình phát trên máy. Ảnh cũng được tạo trong quá trình tự đăng khi video hỗ trợ. Video và ảnh xem trước nằm trong thư mục tải `Veyra Edge`; xóa một mục trong danh sách không xóa tệp. Bộ chọn nút/link tùy thuộc giao diện từng mạng và có thể cần cập nhật khi nền tảng thay đổi trang.
+
+Đóng cửa sổ bằng nút **X** sẽ ẩn ứng dụng vào khay hệ thống, không dừng Edge Auto-post hay tác vụ đang chạy. Nhấp biểu tượng khay hoặc chọn **Open Veyra** để mở lại; chọn **Quit** trong menu khay để dừng và thoát hẳn. Nếu tính năng tự động gặp lỗi khi cửa sổ đang ẩn, ứng dụng gửi thông báo Windows để mở lại và kiểm tra.
 
 ## Thử lại khi lỗi
 
-Nếu tải hoặc lấy text lỗi, sửa lỗi rồi thử lại. Nếu đang theo dõi thì ứng dụng dừng, giữ bài lỗi trong hàng chờ và có thể bắt đầu theo dõi lại để thử bài đó. Nếu dịch hoặc đăng Telegram lỗi, các tệp vẫn nằm trên máy; sửa cấu hình rồi nhấn **Retry posting**. Ứng dụng bỏ qua các video và phần text đã được Telegram xác nhận. Nếu chưa video nào được xác nhận, có thể chọn kênh khác trước khi thử lại; nếu đã đăng được một phần, phần còn lại gửi đến kênh ban đầu.
+Nếu tải hoặc lấy text lỗi, sửa lỗi rồi thử lại. Nếu dịch hoặc đăng Telegram lỗi trong tác vụ thủ công, các tệp vẫn nằm trên máy; sửa cấu hình rồi nhấn **Retry posting**. Ứng dụng bỏ qua các video và phần text đã được Telegram xác nhận. Nếu chưa video nào được xác nhận, có thể chọn kênh khác trước khi thử lại; nếu đã đăng được một phần, phần còn lại gửi đến kênh ban đầu.
 
-Khi kết nối gián đoạn, Telegram có thể đã nhận nội dung đang gửi dù ứng dụng chưa nhận được xác nhận. Kiểm tra kênh trước khi xác nhận thử lại để tránh trùng. Không tắt ứng dụng nếu cần giữ hàng chờ hoặc khả năng thử lại.
+Khi kết nối gián đoạn, Telegram có thể đã nhận nội dung đang gửi dù ứng dụng chưa nhận được xác nhận. Kiểm tra kênh trước khi xác nhận thử lại để tránh trùng. Không tắt ứng dụng nếu cần giữ khả năng thử lại tác vụ thủ công.
 
 ## Chạy từ mã nguồn
 
@@ -71,7 +67,7 @@ npm ci
 npm start
 ```
 
-Giao diện Tkinter cũ vẫn có thể chạy bằng `.\.venv\Scripts\python.exe app.py` trong khi chuyển đổi; không chạy đồng thời hai phiên bản nếu đang sửa cấu hình hoặc tự động đăng.
+Giao diện Tkinter cũ vẫn có thể chạy bằng `.\.venv\Scripts\python.exe app.py` trong khi chuyển đổi; bản cũ vẫn có tính năng theo dõi Like qua X API riêng. Không chạy đồng thời hai phiên bản nếu đang sửa cấu hình hoặc tự động đăng.
 
 ## Build ứng dụng Windows
 

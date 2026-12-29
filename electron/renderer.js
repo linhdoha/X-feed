@@ -9,7 +9,6 @@ let themeError = "";
 let commandError = "";
 let storageError = "";
 let edgeInboxError = "";
-let selectedEdgeId = null;
 let edgeRenderKey = "";
 let activityRenderKey = "";
 const edgeThumbnails = new Map();
@@ -26,7 +25,7 @@ function renderEdgeLinks() {
     ? `On · ${state.edgeChannel}`
     : "Off";
   renderActivity(jobs);
-  const key = JSON.stringify([jobs, state?.busy, backendFailed, edgeThumbnails.size]);
+  const key = JSON.stringify([jobs, state?.busy, state?.edgeEnabled, backendFailed, edgeThumbnails.size]);
   if (key === edgeRenderKey) return;
   edgeRenderKey = key;
   const scrollTop = list.scrollTop;
@@ -88,18 +87,36 @@ function renderEdgeLinks() {
     const source = document.createElement("strong");
     const url = document.createElement("span");
     const status = document.createElement("span");
-    source.textContent = `${post.source} · ${labels[post.status] || post.status}`;
+    const stage = post.status === "manual" ? post.manualStage : post.status;
+    source.textContent = `${post.source} · ${labels[stage] || labels[post.status] || post.status}`;
     url.textContent = post.url;
     url.title = post.url;
-    const time = post.postedAt ? ` · ${new Date(post.postedAt).toLocaleString("en")}` : "";
-    status.textContent = `${post.channel || ""}${time}${post.detail ? ` · ${edgeDetail(post)}` : ""}`;
+    const time = post.postedAt ? `Posted ${new Date(post.postedAt).toLocaleString("en")}` : "";
+    const detail = Number.isFinite(post.downloadProgress) && ["downloading", "previewing"].includes(stage)
+      && !["Đang hoàn tất video."].includes(post.detail) ? "" : post.detail && edgeDetail(post);
+    status.textContent = [post.channel, time, detail].filter(Boolean).join(" · ");
+    status.title = status.textContent;
     details.append(source, url, status);
-    if (post.status === "downloading" && Number.isFinite(post.downloadProgress)) {
+    const downloading = ["downloading", "previewing"].includes(stage);
+    if (downloading || ["preparing", "sending", "posted"].includes(stage)) {
+      const progressLine = document.createElement("div");
+      progressLine.className = "edge-progress";
+      const progressText = document.createElement("span");
       const progress = document.createElement("progress");
       progress.max = 100;
-      progress.value = Math.max(0, Math.min(100, post.downloadProgress));
-      progress.setAttribute("aria-label", `Video download ${Math.round(progress.value)}%`);
-      details.append(progress);
+      if (downloading && Number.isFinite(post.downloadProgress)) {
+        progress.value = Math.max(0, Math.min(100, post.downloadProgress));
+        progressText.textContent = `${stage === "previewing" ? "Preview download" : "Video download"} · ${Math.round(progress.value)}%`;
+      } else if (stage === "posted") {
+        progress.value = 100;
+        progressText.textContent = "Posted";
+      } else {
+        progressText.textContent = ({ downloading: "Video download · size unknown", previewing: "Preview download · size unknown",
+          preparing: "Preparing content", sending: "Sending · awaiting confirmation" })[stage];
+      }
+      progress.setAttribute("aria-label", progressText.textContent);
+      progressLine.append(progressText, progress);
+      details.append(progressLine);
     }
     const actions = document.createElement("div");
     actions.className = "edge-link-actions";
@@ -114,29 +131,27 @@ function renderEdgeLinks() {
       });
       actions.append(openVideo);
     }
-    const use = document.createElement("button");
-    use.className = "text-button";
-    use.dataset.action = "use";
-    use.textContent = "Use link";
-    use.disabled = Boolean(state?.busy) || ["downloading", "preparing", "sending", "previewing", "manual"].includes(post.status);
-    use.addEventListener("click", () => {
-      if ($("url").value.trim()) {
-        showError("Process or clear the current link before using an Edge link.");
-        $("url").focus();
-        return;
-      }
-      $("url").value = post.url;
-      selectedEdgeId = post.id;
-      showError("");
-      $("url").focus();
-    });
+    if (!state?.edgeEnabled) {
+      const postButton = document.createElement("button");
+      postButton.className = "text-button";
+      postButton.dataset.action = "post";
+      postButton.textContent = "Post";
+      postButton.disabled = backendFailed || Boolean(state?.busy) || ["downloading", "preparing", "sending", "previewing", "manual"].includes(post.status);
+      postButton.addEventListener("click", async () => {
+        if (["posted", "failed", "interrupted"].includes(post.status) && !await window.cliprelay.confirm("retry")) return;
+        const discard = state.canRetry && await window.cliprelay.confirm("discard");
+        if (state.canRetry && !discard) return;
+        await perform("start", { url: post.url, channel: $("channel").value, edge_id: post.id, discard_retry: discard });
+      });
+      actions.append(postButton);
+    }
     const remove = document.createElement("button");
     remove.className = "text-button";
     remove.dataset.action = "remove";
     remove.textContent = "Remove";
-    remove.disabled = ["downloading", "preparing", "sending", "previewing", "manual"].includes(post.status);
+    remove.disabled = backendFailed || ["downloading", "preparing", "sending", "previewing", "manual"].includes(post.status);
     remove.addEventListener("click", () => perform("edge_remove", { id: post.id }));
-    actions.append(use, remove);
+    actions.append(remove);
     item.append(thumb, details, actions);
     list.append(item);
   }
@@ -160,7 +175,7 @@ function edgeDetail(post) {
     "Đang xử lý thủ công.": "Processing manually.",
     "Đã tải thủ công.": "Downloaded manually.",
   };
-  if (post.status === "downloading" && Number.isFinite(post.downloadProgress)) return `Video download ${Math.round(post.downloadProgress)}%`;
+  if (["downloading", "previewing", "manual"].includes(post.status) && Number.isFinite(post.downloadProgress)) return `Video download ${Math.round(post.downloadProgress)}%`;
   return known[post.detail] || post.detail;
 }
 
@@ -330,17 +345,10 @@ function translateStatus(value) {
     "Đang thử đăng lại lên Telegram…": "Retrying Telegram post…",
     "Đã tải và đăng Telegram!": "Downloaded and posted",
     "Tải xong!": "Download complete",
-    "Đã đăng; theo dõi X đã dừng.": "Posted; X monitoring stopped",
     "Đã đăng; có lưu ý.": "Posted with a notice",
     "Đã tải; có lưu ý.": "Downloaded with a notice",
     "Đã tải, nhưng chưa đăng hết lên Telegram.": "Downloaded; posting incomplete",
     "Không tải được video.": "Video download failed",
-    "Đã dừng theo dõi lượt thích.": "Likes monitoring stopped",
-    "Đang kết nối API X…": "Connecting to X API…",
-    "Đang xử lý bài X đã thích…": "Processing liked X post…",
-    "Đang theo dõi lượt thích X.": "Monitoring X likes",
-    "Không thể theo dõi lượt thích X.": "Could not monitor X likes",
-    "Đã dừng theo dõi; chưa thể xử lý bài đang chờ.": "Monitoring stopped; queued post not processed",
   };
   return statuses[value] || value;
 }
@@ -352,8 +360,6 @@ function translateDetail(value) {
     "Đang tải, chưa xác định được tổng dung lượng.": "Downloading; total size is unknown.",
     "Đang lưu tệp vào thư mục đã chọn.": "Saving files to the selected folder.",
     "Đang chờ Telegram xác nhận. Không thử lại khi tác vụ còn chạy.": "Waiting for Telegram confirmation. Do not retry while the task is running.",
-    "Kiểm tra mỗi 60 giây; chỉ xử lý lượt thích mới sau khi bắt đầu.": "Checks every 60 seconds; only likes made after monitoring starts are processed.",
-    "Các bài đang chờ chỉ được giữ khi ứng dụng còn mở.": "Queued posts are only retained while the app is open.",
     "Token được lưu trong Windows Credential Manager.": "The token is stored in Windows Credential Manager.",
   };
   if (details[value]) return details[value];
@@ -361,9 +367,7 @@ function translateDetail(value) {
     .replace(/^Đã tải (\d+)%\.$/, "Downloaded $1%.")
     .replace(/^Đã tải (\d+) video\. Lần dịch đầu có thể cần tải mô hình\.$/, "Downloaded $1 videos. The first translation may require a model download.")
     .replace(/^Đã lưu (\d+) video\. Tệp cuối: /, "Saved $1 videos. Last file: ")
-    .replace(/^Đã xác nhận (\d+)\/(\d+) video\.$/, "Confirmed $1/$2 videos.")
-    .replace(/^Bài mới có video sẽ được đăng tới /, "New video posts will be sent to ")
-    .replace(/^Đang tải (.+) và đăng tới (.+)\.$/, "Downloading $1 and posting to $2.");
+    .replace(/^Đã xác nhận (\d+)\/(\d+) video\.$/, "Confirmed $1/$2 videos.");
 }
 
 function render(updated) {
@@ -373,7 +377,7 @@ function render(updated) {
   $("mode").value = state.mode;
   $("folder").textContent = state.folder;
   $("status").textContent = translateStatus(state.status);
-  const isFailure = ["Không tải được video.", "Không thể theo dõi lượt thích X.", "Đã tải, nhưng chưa đăng hết lên Telegram.", "Đã dừng theo dõi; chưa thể xử lý bài đang chờ."].includes(state.status);
+  const isFailure = ["Không tải được video.", "Đã tải, nhưng chưa đăng hết lên Telegram."].includes(state.status);
   $("task-status-dot").dataset.state = isFailure ? "error" : state.busy ? "active" : "idle";
   $("detail").textContent = translateDetail(state.detail);
   if (state.progressKnown) $("progress").value = state.progress;
@@ -382,19 +386,11 @@ function render(updated) {
   $("progress-value").textContent = state.progressKnown ? `${Math.round(state.progress)}%` : "—";
   renderSpeed(state.downloadSpeedSamples);
   $("retry").hidden = !state.canRetry;
-  $("monitor-status").textContent = ({
-    "Đang tắt": "Off", "Đang kết nối": "Connecting", "Đang theo dõi": "Monitoring",
-    "Đã dừng do lỗi": "Stopped due to error",
-  })[state.monitorStatus] || state.monitorStatus;
-  $("monitor").setAttribute("aria-checked", String(state.monitorRunning));
   $("telegram-saved").textContent = state.hasTelegramToken ? "· Saved" : "· Not saved";
   $("x-saved").textContent = state.hasXToken ? "· Saved" : "· Not saved";
   $("reveal").disabled = !state.lastFile;
   for (const id of ["post", "download", "retry", "mode", "channel", "choose-folder", "save-telegram",
     "delete-telegram", "save-x", "delete-x", "save-channel"]) $(id).disabled = state.busy || backendFailed;
-  $("monitor").disabled = backendFailed || (state.busy && !state.monitorRunning);
-  $("save-x").disabled ||= state.monitorRunning;
-  $("delete-x").disabled ||= state.monitorRunning;
   $("post").textContent = state.busy ? "Processing…" : "Post to Telegram ↗";
   const errors = [state.channelError, state.modeError, state.folderError, state.tokenError, state.xTokenError, state.edgeError].filter(Boolean);
   storageError = errors.join(" ");
@@ -445,9 +441,8 @@ async function start(downloadOnly) {
   if (!state) return;
   const discard = state.canRetry && await window.cliprelay.confirm("discard");
   if (state.canRetry && !discard) return;
-  const selected = state.edgeJobs?.find((job) => job.id === selectedEdgeId && job.url === $("url").value.trim());
   await perform("start", { url: $("url").value, channel: $("channel").value, download_only: downloadOnly,
-    discard_retry: discard, edge_id: selected?.id || null });
+    discard_retry: discard });
 }
 $("post").addEventListener("click", () => start(false));
 $("download").addEventListener("click", () => start(true));
@@ -456,7 +451,6 @@ $("mode").addEventListener("change", () => perform("set_mode", { mode: $("mode")
 $("retry").addEventListener("click", async () => {
   if (await window.cliprelay.confirm("retry")) await perform("retry", { channel: $("channel").value });
 });
-$("monitor").addEventListener("click", () => perform("toggle_monitor", { enabled: !state.monitorRunning, channel: $("channel").value }));
 $("choose-folder").addEventListener("click", async () => {
   try {
     const updated = await window.cliprelay.chooseFolder();
@@ -526,5 +520,5 @@ window.cliprelay.onEvent(({ event, data }) => {
   } else if (event === "notice") showError(data);
 });
 for (const id of ["post", "download", "retry", "mode", "channel", "choose-folder", "save-telegram",
-  "delete-telegram", "save-x", "delete-x", "save-channel", "monitor"]) $(id).disabled = true;
+  "delete-telegram", "save-x", "delete-x", "save-channel"]) $(id).disabled = true;
 perform("state").then((ok) => { if (ok) migrateBrowserLinks(); });

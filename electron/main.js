@@ -16,7 +16,7 @@ const icon = app.isPackaged
   : path.join(root, "assets", "app.ico");
 const allowedMethods = new Set([
   "state", "set_mode", "set_folder", "set_channels", "save_token", "delete_token",
-  "start", "retry", "toggle_monitor",
+  "start", "retry",
   "edge_add", "edge_toggle", "edge_remove", "edge_preview",
 ]);
 const rendererMethods = new Set([...allowedMethods].filter((method) => method !== "set_folder"));
@@ -169,10 +169,10 @@ async function requestQuit() {
   if (requestingQuit) return;
   requestingQuit = true;
   try {
-    if (currentState && (currentState.busy || currentState.monitorRunning || currentState.canRetry || currentState.queued || currentState.edgeRunning)) {
+    if (currentState && (currentState.busy || currentState.canRetry || currentState.edgeRunning)) {
       const { response } = await dialog.showMessageBox(mainWindow, {
         type: "warning", title: "Quit Veyra?", buttons: ["Stay", "Quit"], defaultId: 0, cancelId: 0,
-        message: "Monitoring will stop; X progress and queued posts are only retained while the app runs. Telegram may already have received an Edge post in progress; check the channel before reposting.",
+        message: "Active tasks will stop, and retry information is only retained while the app runs. Telegram may already have received a post in progress; check the channel before reposting.",
       });
       if (response !== 1) return;
     }

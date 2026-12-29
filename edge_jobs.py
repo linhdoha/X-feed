@@ -94,6 +94,8 @@ class EdgeJobs:
                             job["status"] = "interrupted"
                             job["detail"] = "Tác vụ bị gián đoạn. Kiểm tra kênh trước khi đăng lại."
                         job.pop("priorStatus", None)
+                        job.pop("priorChannel", None)
+                        job.pop("manualStage", None)
                         changed = True
                 if changed:
                     self.save()
@@ -278,13 +280,16 @@ class EdgeJobs:
             acknowledged.put(True)
         self.schedule()
 
-    def manual_begin(self, id, channel):
+    def manual_begin(self, id, channel, stage="downloading"):
         job = self.find(id)
         if id in self.running:
             raise ValueError("Bài Edge đang được xử lý.")
+        if len(self.running) >= MAX_PARALLEL:
+            raise ValueError("Đang xử lý 3 bài. Hãy thử lại sau.")
         old = job.copy()
         job.update(status="manual", detail="Đang xử lý thủ công.", priorStatus=job["status"],
-                   priorChannel=job.get("channel"), channel=channel)
+                   priorChannel=job.get("channel"), channel=channel, manualStage=stage,
+                   downloadProgress=None)
         try:
             self.save()
         except (OSError, ValueError):
@@ -299,6 +304,7 @@ class EdgeJobs:
         self.running.discard(id)
         previous = job.pop("priorStatus", "waiting")
         previous_channel = job.pop("priorChannel", None)
+        job.pop("manualStage", None)
         if posted:
             job.update(status="posted", channel=channel, postedAt=int(time.time() * 1000),
                        detail="Đã đăng thủ công lên Telegram.")

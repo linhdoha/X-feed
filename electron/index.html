@@ -30,57 +30,43 @@
           <p>Send video and content to Telegram, or save it to your device.</p></div>
           <div class="tray-note"><span class="presence" aria-hidden="true"></span> Continues running in the system tray</div>
         </div>
-        <div class="workspace-grid">
-          <div class="work-column">
-            <section class="work-panel" aria-labelledby="create-title">
-              <div class="section-heading">
-                <div><h2 id="create-title">Create post</h2><p>X · Instagram · YouTube · TikTok · Facebook · Threads (experimental)</p></div>
-              </div>
-              <label for="url">Post or video URL</label>
-              <div class="url-row">
-                <input id="url" type="url" autocomplete="off" spellcheck="false" placeholder="Paste a video link">
-                <button id="paste" class="secondary">Paste</button>
-              </div>
-              <div class="form-grid">
-                <div><label for="channel">Telegram channel</label><select id="channel"></select></div>
-                <div><label for="mode">Post content</label><select id="mode">
-                  <option value="translate">Translate to English</option>
-                  <option value="original">Keep original content</option>
-                  <option value="english_only">Keep English text only</option>
-                  <option value="translate_vi">Translate to Vietnamese</option>
-                </select></div>
-              </div>
-              <div class="actions">
-                <button id="post" class="primary">Post to Telegram <span aria-hidden="true">↗</span></button>
-                <button id="download" class="secondary">Download only</button>
-              </div>
-              <p class="hint">Only download and post content you have permission to use.</p>
-            </section>
-            <section class="status-panel" aria-labelledby="status-heading">
-              <div class="status-top"><h2 id="status-heading">Download &amp; post</h2><button id="retry" class="text-button" hidden>Retry posting</button></div>
-              <div class="status-line"><span id="task-status-dot" class="status-dot" aria-hidden="true"></span><strong id="status">Starting…</strong></div>
-              <p id="detail" class="detail">Connecting to the backend.</p>
-              <div class="progress-label"><span>Video download</span><span id="progress-value">—</span></div>
-              <progress id="progress" max="100" aria-label="Video download progress"></progress>
-              <div class="speed-panel" aria-label="Download speed">
-                <div class="speed-heading"><strong>Download speed</strong><span id="speed-value">No samples</span></div>
-                <svg id="speed-chart" viewBox="0 0 300 70" preserveAspectRatio="none" role="img" aria-label="Download speed samples"></svg>
-                <p id="speed-note">Speed appears when the downloader reports it.</p>
-              </div>
-              <div class="file-actions"><button id="reveal" class="text-button" disabled>Show file ↗</button><button id="open-folder" class="text-button">Open folder ↗</button></div>
-            </section>
+        <section class="work-panel" aria-labelledby="create-title">
+          <div class="section-heading">
+            <div><h2 id="create-title">Create post</h2><p>X · Instagram · YouTube · TikTok · Facebook · Threads (experimental)</p></div>
           </div>
-          <aside class="automation">
-            <div class="auto-icon" aria-hidden="true">↻</div>
-            <h2>X likes monitor</h2>
-            <p>Watch for new liked videos and post them to the selected channel.</p>
-            <div class="auto-control">
-              <div><strong>Likes monitoring</strong><span id="monitor-status">Off</span></div>
-              <button id="monitor" class="switch" type="button" role="switch" aria-checked="false" aria-label="Monitor X likes"><span></span></button>
+          <label for="url">Post or video URL</label>
+          <div class="url-row">
+            <input id="url" type="url" autocomplete="off" spellcheck="false" placeholder="Paste a video link">
+            <button id="paste" class="secondary">Paste</button>
+          </div>
+          <div class="form-grid">
+            <div><label for="channel">Telegram channel</label><select id="channel"></select></div>
+            <div><label for="mode">Post content</label><select id="mode">
+              <option value="translate">Translate to English</option>
+              <option value="original">Keep original content</option>
+              <option value="english_only">Keep English text only</option>
+              <option value="translate_vi">Translate to Vietnamese</option>
+            </select></div>
+          </div>
+          <div class="actions">
+            <button id="post" class="primary">Post to Telegram <span aria-hidden="true">↗</span></button>
+            <button id="download" class="secondary">Download only</button>
+          </div>
+          <p class="hint">Only download and post content you have permission to use.</p>
+          <div class="task-status" role="region" aria-labelledby="status-heading">
+            <div class="status-top"><h2 id="status-heading">Task status</h2><button id="retry" class="text-button" hidden>Retry posting</button></div>
+            <div class="status-line"><span id="task-status-dot" class="status-dot" aria-hidden="true"></span><strong id="status">Starting…</strong></div>
+            <p id="detail" class="detail">Connecting to the backend.</p>
+            <div class="progress-label"><span>Video download</span><span id="progress-value">—</span></div>
+            <progress id="progress" max="100" aria-label="Video download progress"></progress>
+            <div class="speed-panel" aria-label="Download speed">
+              <div class="speed-heading"><strong>Download speed</strong><span id="speed-value">No samples</span></div>
+              <svg id="speed-chart" viewBox="0 0 300 70" preserveAspectRatio="none" role="img" aria-label="Download speed samples"></svg>
+              <p id="speed-note">Speed appears when the downloader reports it.</p>
             </div>
-            <p class="auto-note">Requires an X OAuth user token. Manual posting works without it.</p>
-          </aside>
-        </div>
+            <div class="file-actions"><button id="reveal" class="text-button" disabled>Show file ↗</button><button id="open-folder" class="text-button">Open folder ↗</button></div>
+          </div>
+        </section>
         <section id="edge-inbox" class="status-panel edge-inbox" aria-labelledby="edge-inbox-title">
           <div class="edge-inbox-heading">
             <div><h2 id="edge-inbox-title">Edge like history</h2><p class="edge-inbox-note" id="edge-count">0 items</p></div>
@@ -154,7 +140,7 @@
           </div>
         </div>
         <div class="settings-section">
-          <div class="settings-heading"><h2>X monitoring</h2><p>OAuth is only required for automatic monitoring.</p></div>
+          <div class="settings-heading"><h2>X post content</h2><p>Optional: use an X OAuth user token to retrieve full post text when available.</p></div>
           <div class="settings-content"><label for="x-token">OAuth user token <span id="x-saved" class="field-note"></span></label>
             <div class="input-actions"><input id="x-token" type="password" autocomplete="off" placeholder="Enter a new token"><button id="save-x" class="secondary">Save</button><button id="delete-x" class="secondary">Delete</button></div>
           </div>
