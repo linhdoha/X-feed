@@ -1,5 +1,6 @@
 import subprocess
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -12,6 +13,32 @@ from translation_worker import process_with_timeout
 
 
 class TranslationWorkerTests(unittest.TestCase):
+    def test_concurrent_translations_do_not_install_models_simultaneously(self):
+        from concurrent.futures import ThreadPoolExecutor
+        started = threading.Event()
+        release = threading.Event()
+        calls = []
+
+        def translate(text, mode):
+            calls.append(text)
+            if text == "first":
+                started.set()
+                release.wait(5)
+            return text
+
+        with patch("translation_worker._process_translation", side_effect=translate):
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                first = pool.submit(process_with_timeout, "first", TRANSLATE)
+                self.assertTrue(started.wait(5))
+                second = pool.submit(process_with_timeout, "second", TRANSLATE)
+                try:
+                    self.assertFalse(second.done())
+                    self.assertEqual(calls, ["first"])
+                finally:
+                    release.set()
+                self.assertEqual(first.result(), "first")
+                self.assertEqual(second.result(), "second")
+
     def test_worker_handles_unicode_without_contacting_telegram(self):
         text = "This is an English sentence about a video. 😀"
         self.assertEqual(process_with_timeout(text, TRANSLATE), text)

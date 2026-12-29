@@ -143,7 +143,7 @@ function createEdgeBridge({ tokenProvider, onLike, port = DEFAULT_PORT }) {
       return;
     }
     try {
-      onLike({ id: payload.id, ...post });
+      await onLike({ id: payload.id, ...post });
       acceptedIds.add(payload.id);
       if (acceptedIds.size > 2000) acceptedIds.clear();
     } catch {

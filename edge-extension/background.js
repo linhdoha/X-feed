@@ -3,6 +3,13 @@
 const API = "http://127.0.0.1:47831/v1";
 const OUTBOX_LIMIT = 100;
 let sending = false;
+let outboxLock = Promise.resolve();
+
+function withOutboxLock(operation) {
+  const result = outboxLock.then(operation);
+  outboxLock = result.catch(() => {});
+  return result;
+}
 
 function socialSite(value) {
   try {
@@ -35,23 +42,31 @@ async function updateStatus(status) {
 }
 
 async function enqueue(message, sender) {
-  const { enabled, token, outbox = [] } = await chrome.storage.local.get(["enabled", "token", "outbox"]);
-  if (!enabled || !token) return { accepted: false, reason: "Theo dõi đang tắt hoặc chưa ghép đôi." };
   if (!sender.tab || !senderIsSupported(sender.tab.url, message.url)) {
     return { accepted: false, reason: "Tab hoặc link không thuộc mạng xã hội được hỗ trợ." };
   }
-  if (outbox.some((item) => item.url === message.url)) {
-    return { accepted: true, queued: false };
-  }
-  if (outbox.length >= OUTBOX_LIMIT) {
-    await updateStatus("Hàng chờ đã đầy. Mở Veyra để đồng bộ trước khi Like thêm.");
-    return { accepted: false, reason: "Hàng chờ đã đầy." };
-  }
-  outbox.push({ id: crypto.randomUUID(), url: message.url, addedAt: Date.now() });
-  await chrome.storage.local.set({ outbox });
-  await updateStatus("Đã ghi nhận Like; đang gửi link tới Veyra.");
-  flushOutbox();
-  return { accepted: true, queued: true };
+  const result = await withOutboxLock(async () => {
+    const { enabled, token, outbox = [] } = await chrome.storage.local.get(["enabled", "token", "outbox"]);
+    if (!enabled || !token) return { accepted: false, reason: "Theo dõi đang tắt hoặc chưa ghép đôi." };
+    if (outbox.some((item) => item.url === message.url)) return { accepted: true, queued: false };
+    if (outbox.length >= OUTBOX_LIMIT) {
+      await updateStatus("Hàng chờ đã đầy. Mở Veyra để đồng bộ trước khi Like thêm.");
+      return { accepted: false, reason: "Hàng chờ đã đầy." };
+    }
+    outbox.push({ id: crypto.randomUUID(), url: message.url, addedAt: Date.now() });
+    await chrome.storage.local.set({ outbox });
+    await updateStatus("Đã ghi nhận Like; đang gửi link tới Veyra.");
+    return { accepted: true, queued: true };
+  });
+  if (result.queued) flushOutbox();
+  return result;
+}
+
+async function removeOutboxItem(id) {
+  await withOutboxLock(async () => {
+    const { outbox = [] } = await chrome.storage.local.get("outbox");
+    await chrome.storage.local.set({ outbox: outbox.filter((item) => item.id !== id) });
+  });
 }
 
 async function flushOutbox() {
@@ -74,12 +89,12 @@ async function flushOutbox() {
         break;
       }
       if (response.status === 202) {
-        await chrome.storage.local.set({ outbox: outbox.slice(1) });
+        await removeOutboxItem(item.id);
         await updateStatus("Link đã được chuyển tới Veyra.");
         continue;
       }
       if (response.status === 400) {
-        await chrome.storage.local.set({ outbox: outbox.slice(1) });
+        await removeOutboxItem(item.id);
         await updateStatus("Một link không hợp lệ đã bị bỏ qua.");
         continue;
       }

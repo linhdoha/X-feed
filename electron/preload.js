@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld("cliprelay", {
   edgePairingToken: () => ipcRenderer.invoke("edge-pairing-token"),
   rotateEdgePairing: () => ipcRenderer.invoke("edge-pairing-rotate"),
   edgeBridgeStatus: () => ipcRenderer.invoke("edge-bridge-status"),
+  edgeThumbnail: (id) => ipcRenderer.invoke("edge-thumbnail", id),
+  openEdgeVideo: (id) => ipcRenderer.invoke("edge-open-video", id),
   onEvent: (callback) => {
     ipcRenderer.on("backend-event", (_event, message) => callback(message));
   },

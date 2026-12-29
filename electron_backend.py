@@ -15,6 +15,7 @@ from telegram_upload import validate_telegram_settings, validate_telegram_token
 from token_store import TokenStore, TokenStoreError
 from translator import TRANSLATE
 from translation_worker import process_with_timeout, worker_main
+from edge_jobs import EdgeJobs
 
 
 class Service:
@@ -70,6 +71,9 @@ class Service:
         self.monitor_settings = None
         self.monitor_failure = None
         self.like_queue = []
+        self.active_edge_id = None
+        self.active_edge_channel = None
+        self.edge = EdgeJobs(self)
 
     def state(self):
         return {
@@ -92,6 +96,11 @@ class Service:
             "monitorRunning": self.monitor_running,
             "monitorStatus": self.monitor_status,
             "queued": len(self.like_queue),
+            "edgeJobs": self.edge.jobs,
+            "edgeEnabled": self.edge.enabled,
+            "edgeChannel": self.edge.channel,
+            "edgeError": self.edge.error or self.edge.status_error,
+            "edgeRunning": len(self.edge.running),
         }
 
     def _idle(self):
@@ -182,9 +191,13 @@ class Service:
                 self.events.put(("error", "Tác vụ gặp lỗi nội bộ. Hãy thử lại."))
         threading.Thread(target=run, daemon=True).start()
 
-    def start(self, url, channel="", download_only=False, discard_retry=False):
+    def start(self, url, channel="", download_only=False, discard_retry=False, edge_id=None):
         self._idle()
         normalized = normalize_url(url)
+        if edge_id:
+            job = self.edge.find(edge_id)
+            if job["url"] != normalized or edge_id in self.edge.running:
+                raise ValueError("Bài Edge đã thay đổi hoặc đang được xử lý.")
         folder = self._folder()
         telegram = None
         mode = None
@@ -193,8 +206,12 @@ class Service:
             mode = self._mode()
         if self.post_retry and not discard_retry:
             raise ValueError("Hãy xác nhận bỏ lần đăng chưa hoàn tất trước khi tải bài mới.")
+        if edge_id:
+            self.edge.manual_begin(edge_id, channel if not download_only else None)
         self.post_retry = None
         self.active_input = url
+        self.active_edge_id = edge_id
+        self.active_edge_channel = channel if not download_only else None
         self.active_like = None
         self.download_only = bool(download_only)
         self.last_file = None
@@ -220,6 +237,9 @@ class Service:
         for path in retry.paths[retry.sent:]:
             if not path.is_file():
                 raise ValueError(f"Không tìm thấy tệp: {path}. Hãy tải lại video.")
+        if self.active_edge_id:
+            self.edge.manual_begin(self.active_edge_id, retry.channel)
+            self.active_edge_channel = retry.channel
         self.post_retry = retry
         self.busy = True
         self.status = "Đang thử đăng lại lên Telegram…"
@@ -285,7 +305,9 @@ class Service:
         self._launch(self._download, post.url, folder, telegram, mode, post.text)
 
     def handle_event(self, kind, value):
-        if kind == "progress":
+        if kind == "edge_event":
+            self.edge.event(*value)
+        elif kind == "progress":
             self.status = "Đang tải video…"
             if value is not None:
                 self.progress = value
@@ -304,6 +326,11 @@ class Service:
             self.detail = "Đang chờ Telegram xác nhận. Không thử lại khi tác vụ còn chạy."
         elif kind == "done":
             completed, posted, warning = value
+            if self.active_edge_id:
+                self.edge.manual_end(self.active_edge_id, self.active_edge_channel, posted=posted,
+                                     video=completed[0] if completed else None)
+            self.active_edge_id = None
+            self.active_edge_channel = None
             if self.active_input is not None:
                 self.notify("clear_url", self.active_input)
             self.active_input = None
@@ -323,6 +350,9 @@ class Service:
                 self.detail = warning + " " + self.detail
         elif kind == "telegram_error":
             retry, message = value
+            if self.active_edge_id:
+                self.edge.manual_end(self.active_edge_id, self.active_edge_channel,
+                                     error=f"{message} Kiểm tra kênh trước khi đăng lại.")
             self.post_retry = retry
             if self.active_like is not None:
                 self._stop_monitor()
@@ -336,6 +366,10 @@ class Service:
             if self.active_like is not None:
                 self.notify("background_error", self.detail)
         elif kind == "error":
+            if self.active_edge_id:
+                self.edge.manual_end(self.active_edge_id, self.active_edge_channel, error=str(value))
+                self.active_edge_id = None
+                self.active_edge_channel = None
             was_like = self.active_like is not None
             if was_like:
                 self.like_queue.insert(0, self.active_like)
@@ -402,6 +436,10 @@ def main():
         "start": service.start,
         "retry": service.retry,
         "toggle_monitor": service.toggle_monitor,
+        "edge_add": service.edge.add,
+        "edge_toggle": service.edge.toggle,
+        "edge_remove": service.edge.remove,
+        "edge_preview": service.edge.preview,
     }
     send({"event": "state", "data": service.state()})
     while True:

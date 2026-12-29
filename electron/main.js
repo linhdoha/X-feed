@@ -17,6 +17,7 @@ const icon = app.isPackaged
 const allowedMethods = new Set([
   "state", "set_mode", "set_folder", "set_channels", "save_token", "delete_token",
   "start", "retry", "toggle_monitor",
+  "edge_add", "edge_toggle", "edge_remove", "edge_preview",
 ]);
 const rendererMethods = new Set([...allowedMethods].filter((method) => method !== "set_folder"));
 let mainWindow;
@@ -28,7 +29,6 @@ let isQuitting = false;
 let requestingQuit = false;
 let edgeBridge;
 let edgeBridgeStatus = "Đang khởi động cầu nối Edge…";
-const pendingEdgeLinks = [];
 const pending = new Map();
 
 function sendToWindow(event, data) {
@@ -138,10 +138,11 @@ function rotateEdgeToken() {
   return token;
 }
 
-function receiveEdgeLike(post) {
-  const entry = { ...post, receivedAt: Date.now() };
-  if (!mainWindow || mainWindow.webContents.isLoading()) pendingEdgeLinks.push(entry);
-  else sendToWindow("edge_like", entry);
+async function receiveEdgeLike(post) {
+  const updated = await command("edge_add", {
+    id: post.id, url: post.url, source: post.source, received_at: Date.now(),
+  });
+  sendToWindow("state", updated);
   if (mainWindow && !mainWindow.isVisible() && Notification.isSupported()) {
     new Notification({ title: "Veyra", body: `Đã nhận link Like từ ${post.source}. Mở Veyra để xử lý.` }).show();
   }
@@ -168,10 +169,10 @@ async function requestQuit() {
   if (requestingQuit) return;
   requestingQuit = true;
   try {
-    if (currentState && (currentState.busy || currentState.monitorRunning || currentState.canRetry || currentState.queued)) {
+    if (currentState && (currentState.busy || currentState.monitorRunning || currentState.canRetry || currentState.queued || currentState.edgeRunning)) {
       const { response } = await dialog.showMessageBox(mainWindow, {
         type: "warning", title: "Thoát Veyra?", buttons: ["Ở lại", "Thoát"], defaultId: 0, cancelId: 0,
-        message: "Theo dõi sẽ dừng; tiến trình và các bài chưa đăng chỉ được giữ khi ứng dụng còn chạy.",
+        message: "Theo dõi sẽ dừng; tiến trình và hàng chờ X chỉ được giữ khi ứng dụng còn chạy. Bài Edge đang gửi có thể đã được Telegram nhận; hãy kiểm tra kênh trước khi đăng lại.",
       });
       if (response !== 1) return;
     }
@@ -204,9 +205,6 @@ function createWindow() {
       else requestQuit();
     }
   });
-  mainWindow.webContents.once("did-finish-load", () => {
-    for (const post of pendingEdgeLinks.splice(0)) sendToWindow("edge_like", post);
-  });
   mainWindow.loadFile(path.join(__dirname, "index.html"));
 }
 
@@ -235,6 +233,21 @@ ipcMain.handle("edge-pairing-rotate", (event) => {
 ipcMain.handle("edge-bridge-status", (event) => {
   if (!trusted(event)) throw new Error("Yêu cầu không được phép.");
   return edgeBridgeStatus;
+});
+ipcMain.handle("edge-thumbnail", (event, id) => {
+  if (!trusted(event) || typeof id !== "string") throw new Error("Yêu cầu không được phép.");
+  const job = currentState?.edgeJobs?.find((item) => item.id === id);
+  if (!job?.thumbnail) return null;
+  const file = fs.statSync(job.thumbnail);
+  if (!file.isFile() || file.size > 2 * 1024 * 1024) throw new Error("Ảnh xem trước không hợp lệ.");
+  return `data:image/jpeg;base64,${fs.readFileSync(job.thumbnail).toString("base64")}`;
+});
+ipcMain.handle("edge-open-video", async (event, id) => {
+  if (!trusted(event) || typeof id !== "string") throw new Error("Yêu cầu không được phép.");
+  const job = currentState?.edgeJobs?.find((item) => item.id === id);
+  if (!job?.video || !fs.existsSync(job.video)) throw new Error("Không tìm thấy video đã tải. Hãy xem trước lại.");
+  const error = await shell.openPath(job.video);
+  if (error) throw new Error(error);
 });
 ipcMain.handle("paste", (event) => {
   if (!trusted(event)) throw new Error("Yêu cầu không được phép.");
@@ -268,6 +281,7 @@ const confirmations = {
   deleteChannel: ["Xóa kênh?", "Kênh sẽ bị xóa khỏi danh sách trên máy."],
   clearEdgeInbox: ["Xóa link đã nhận từ Edge?", "Các link đang chờ trong danh sách Veyra sẽ bị xóa."],
   rotateEdgePairing: ["Đổi mã ghép đôi Edge?", "Extension đang dùng mã cũ sẽ không thể gửi link cho đến khi bạn cập nhật mã mới."],
+  enableEdgePosting: ["Bật tự đăng bài Like?", "Các bài Edge đang chờ và lượt Like mới sẽ được đăng tới kênh đang chọn, tối đa 3 bài song song. Hãy đảm bảo bạn có quyền sử dụng nội dung."],
 };
 ipcMain.handle("confirm", async (event, key) => {
   if (!trusted(event) || !Object.hasOwn(confirmations, key)) throw new Error("Yêu cầu không được phép.");
@@ -285,8 +299,8 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(async () => {
     app.setAppUserModelId("XVideoDownloader.Desktop");
     Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: "editMenu" }]));
-    await startEdgeBridge();
     startBackend();
+    await startEdgeBridge();
     createWindow();
     try {
       createTray();

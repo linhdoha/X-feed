@@ -9,25 +9,93 @@ let themeError = "";
 let commandError = "";
 let storageError = "";
 let edgeInboxError = "";
-let browserLinks = [];
+let selectedEdgeId = null;
+const edgeThumbnails = new Map();
+const edgeThumbnailLoading = new Set();
 
 function renderEdgeLinks() {
   const list = $("edge-link-list");
   list.replaceChildren();
-  for (const post of browserLinks) {
+  const jobs = state?.edgeJobs || [];
+  $("edge-empty").hidden = jobs.length > 0;
+  $("edge-auto").setAttribute("aria-checked", String(Boolean(state?.edgeEnabled)));
+  $("edge-auto").disabled = backendFailed || !state;
+  $("edge-auto-status").textContent = state?.edgeEnabled
+    ? `Đang bật · ${state.edgeChannel} · ${state.edgeRunning} đang chạy`
+    : "Đang tắt";
+  const labels = { waiting: "Chờ xử lý", downloading: "Đang tải", preparing: "Chuẩn bị nội dung",
+    sending: "Đang gửi", previewing: "Đang xem trước", manual: "Đang xử lý thủ công",
+    posted: "Đã đăng", failed: "Gặp lỗi", interrupted: "Bị gián đoạn" };
+  for (const post of [...jobs].reverse()) {
     const item = document.createElement("li");
+    const thumb = document.createElement("button");
+    thumb.className = "edge-thumb";
+    thumb.type = "button";
+    thumb.setAttribute("aria-label", post.thumbnail ? `Phóng lớn ảnh xem trước từ ${post.source}` : `Tải xem trước từ ${post.source}`);
+    const imageData = edgeThumbnails.get(post.id);
+    if (imageData) {
+      const image = document.createElement("img");
+      image.src = imageData;
+      image.alt = "";
+      thumb.append(image);
+    } else {
+      thumb.textContent = post.thumbnail ? "Đang tải ảnh…" : "Xem trước";
+      if (post.thumbnail && !edgeThumbnailLoading.has(post.id)) {
+        edgeThumbnailLoading.add(post.id);
+        window.cliprelay.edgeThumbnail(post.id).then((data) => {
+          if (data) edgeThumbnails.set(post.id, data);
+          edgeThumbnailLoading.delete(post.id);
+          if (data) renderEdgeLinks();
+        }).catch((error) => {
+          edgeThumbnailLoading.delete(post.id);
+          edgeInboxError = `Không mở được ảnh xem trước: ${errorText(error)}`;
+          displayErrors();
+        });
+      }
+    }
+    thumb.disabled = !post.thumbnail && ["downloading", "preparing", "sending", "previewing", "manual"].includes(post.status);
+    thumb.addEventListener("click", async () => {
+      if (!post.thumbnail) {
+        await perform("edge_preview", { id: post.id });
+        return;
+      }
+      try {
+        const data = edgeThumbnails.get(post.id) || await window.cliprelay.edgeThumbnail(post.id);
+        if (!data) throw new Error("Ảnh xem trước không còn trên máy.");
+        const image = document.createElement("img");
+        image.src = data;
+        image.alt = `Ảnh xem trước video từ ${post.source}`;
+        $("edge-preview-image").replaceChildren(image);
+        $("edge-preview-dialog").showModal();
+      } catch (error) { showError(errorText(error)); }
+    });
     const details = document.createElement("div");
+    details.className = "edge-details";
     const source = document.createElement("strong");
     const url = document.createElement("span");
-    source.textContent = post.source;
+    const status = document.createElement("span");
+    source.textContent = `${post.source} · ${labels[post.status] || post.status}`;
     url.textContent = post.url;
     url.title = post.url;
-    details.append(source, url);
+    const time = post.postedAt ? ` · ${new Date(post.postedAt).toLocaleString("vi-VN")}` : "";
+    status.textContent = `${post.channel || ""}${time}${post.detail ? ` · ${post.detail}` : ""}`;
+    details.append(source, url, status);
     const actions = document.createElement("div");
+    actions.className = "edge-link-actions";
+    if (post.video) {
+      const openVideo = document.createElement("button");
+      openVideo.className = "text-button";
+      openVideo.textContent = "Xem video ↗";
+      openVideo.addEventListener("click", async () => {
+        try { await window.cliprelay.openEdgeVideo(post.id); }
+        catch (error) { showError(errorText(error)); }
+      });
+      actions.append(openVideo);
+    }
     const use = document.createElement("button");
     use.className = "text-button";
     use.textContent = "Dùng link";
-    use.disabled = Boolean(state?.busy);
+    use.disabled = Boolean(state?.busy) || ["downloading", "preparing", "sending", "previewing", "manual"].includes(post.status);
     use.addEventListener("click", () => {
       if ($("url").value.trim()) {
         showError("Hãy xử lý hoặc xóa link hiện tại trước khi dùng link từ Edge.");
@@ -35,51 +103,39 @@ function renderEdgeLinks() {
         return;
       }
       $("url").value = post.url;
-      browserLinks = browserLinks.filter((entry) => entry.id !== post.id);
-      saveBrowserLinks();
+      selectedEdgeId = post.id;
       showError("");
-      renderEdgeLinks();
       $("url").focus();
     });
     const remove = document.createElement("button");
     remove.className = "text-button";
     remove.textContent = "Bỏ";
-    remove.addEventListener("click", () => {
-      browserLinks = browserLinks.filter((entry) => entry.id !== post.id);
-      saveBrowserLinks();
-      renderEdgeLinks();
-    });
+    remove.disabled = ["downloading", "preparing", "sending", "previewing", "manual"].includes(post.status);
+    remove.addEventListener("click", () => perform("edge_remove", { id: post.id }));
     actions.append(use, remove);
-    item.append(details, actions);
+    item.append(thumb, details, actions);
     list.append(item);
   }
-  $("edge-inbox").hidden = browserLinks.length === 0;
 }
 
-function saveBrowserLinks() {
-  try {
-    localStorage.setItem("veyra-edge-inbox", JSON.stringify(browserLinks));
-    edgeInboxError = "";
-  } catch {
-    edgeInboxError = "Không lưu được danh sách link từ Edge trên máy này.";
-  }
-  displayErrors();
-}
-
-function loadBrowserLinks() {
+async function migrateBrowserLinks() {
   try {
     const saved = localStorage.getItem("veyra-edge-inbox");
     if (saved) {
       const parsed = JSON.parse(saved);
       if (!Array.isArray(parsed)) throw new Error("Invalid inbox.");
-      browserLinks = parsed.filter((post) =>
-        post && typeof post.id === "string" && typeof post.url === "string" &&
-        typeof post.source === "string" && Number.isFinite(post.receivedAt)).slice(-500);
+      for (const post of parsed) {
+        const updated = await window.cliprelay.command("edge_add", {
+          id: post.id, url: post.url, source: post.source, received_at: post.receivedAt,
+        });
+        render(updated);
+      }
+      localStorage.removeItem("veyra-edge-inbox");
     }
-  } catch {
-    edgeInboxError = "Không thể đọc danh sách link Edge đã lưu.";
+  } catch (error) {
+    edgeInboxError = `Không chuyển được danh sách Edge cũ; dữ liệu vẫn được giữ lại: ${errorText(error)}`;
+    displayErrors();
   }
-  renderEdgeLinks();
 }
 
 function displayErrors() {
@@ -184,8 +240,9 @@ function render(updated) {
   $("save-x").disabled ||= state.monitorRunning;
   $("delete-x").disabled ||= state.monitorRunning;
   $("post").textContent = state.busy ? "Đang xử lý…" : "Đăng lên Telegram ↗";
-  const errors = [state.channelError, state.modeError, state.folderError, state.tokenError, state.xTokenError].filter(Boolean);
+  const errors = [state.channelError, state.modeError, state.folderError, state.tokenError, state.xTokenError, state.edgeError].filter(Boolean);
   storageError = errors.join(" ");
+  renderEdgeLinks();
   displayErrors();
 }
 
@@ -232,7 +289,9 @@ async function start(downloadOnly) {
   if (!state) return;
   const discard = state.canRetry && await window.cliprelay.confirm("discard");
   if (state.canRetry && !discard) return;
-  await perform("start", { url: $("url").value, channel: $("channel").value, download_only: downloadOnly, discard_retry: discard });
+  const selected = state.edgeJobs?.find((job) => job.id === selectedEdgeId && job.url === $("url").value.trim());
+  await perform("start", { url: $("url").value, channel: $("channel").value, download_only: downloadOnly,
+    discard_retry: discard, edge_id: selected?.id || null });
 }
 $("post").addEventListener("click", () => start(false));
 $("download").addEventListener("click", () => start(true));
@@ -270,13 +329,11 @@ $("save-channel").addEventListener("click", async () => {
   if (await perform("set_channels", { channels })) resetChannelForm();
 });
 $("cancel-channel").addEventListener("click", resetChannelForm);
-loadBrowserLinks();
-$("clear-edge-inbox").addEventListener("click", async () => {
-  if (!await window.cliprelay.confirm("clearEdgeInbox")) return;
-  browserLinks = [];
-  saveBrowserLinks();
-  renderEdgeLinks();
+$("edge-auto").addEventListener("click", async () => {
+  if (!state?.edgeEnabled && !await window.cliprelay.confirm("enableEdgePosting")) return;
+  await perform("edge_toggle", { enabled: !state.edgeEnabled, channel: $("channel").value });
 });
+$("edge-preview-close").addEventListener("click", () => $("edge-preview-dialog").close());
 $("edge-pair").addEventListener("click", async () => {
   try {
     $("edge-pairing-token").value = await window.cliprelay.edgePairingToken();
@@ -306,12 +363,6 @@ window.cliprelay.edgeBridgeStatus().then((status) => {
 window.cliprelay.onEvent(({ event, data }) => {
   if (event === "state") render(data);
   else if (event === "clear_url" && $("url").value === data) $("url").value = "";
-  else if (event === "edge_like" && data && !browserLinks.some((post) => post.id === data.id)) {
-    browserLinks.push(data);
-    browserLinks = browserLinks.slice(-500);
-    saveBrowserLinks();
-    renderEdgeLinks();
-  }
   else if (event === "backend_error" || event === "protocol_error") {
     backendFailed = true;
     showError(data);
@@ -320,4 +371,4 @@ window.cliprelay.onEvent(({ event, data }) => {
 });
 for (const id of ["post", "download", "retry", "mode", "channel", "choose-folder", "save-telegram",
   "delete-telegram", "save-x", "delete-x", "save-channel", "monitor"]) $(id).disabled = true;
-perform("state");
+perform("state").then((ok) => { if (ok) migrateBrowserLinks(); });

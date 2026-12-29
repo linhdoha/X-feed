@@ -94,3 +94,25 @@ test("classifies supported social post URL formats", () => {
   ];
   for (const [url, source] of posts) assert.equal(classifyPostUrl(url).source, source, url);
 });
+
+test("does not acknowledge delivery until the receiver commits it", async () => {
+  let finish;
+  const pending = new Promise((resolve) => { finish = resolve; });
+  const localBridge = createEdgeBridge({ port: 0, tokenProvider: () => token, onLike: () => pending });
+  const localPort = await localBridge.listen();
+  try {
+    let completed = false;
+    const response = fetch(`http://127.0.0.1:${localPort}/v1/like`, {
+      method: "POST",
+      headers: { Origin: origin, Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ id: crypto.randomUUID(), url: "https://x.com/person/status/123" }),
+    }).then((result) => { completed = true; return result; });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(completed, false);
+    finish();
+    assert.equal((await response).status, 202);
+  } finally {
+    finish();
+    await localBridge.close();
+  }
+});

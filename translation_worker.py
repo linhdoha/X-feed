@@ -5,18 +5,24 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 from translator import ENGLISH_ONLY, ORIGINAL, TranslationError, process_post_text
 
 
 TRANSLATION_TIMEOUT = 300
+_translation_lock = threading.Lock()
 
 
 def process_with_timeout(text, mode):
     if mode in (ORIGINAL, ENGLISH_ONLY) or not text.strip():
         return process_post_text(text, mode)
+    with _translation_lock:
+        return _process_translation(text, mode)
 
+
+def _process_translation(text, mode):
     try:
         import argostranslate.settings
 

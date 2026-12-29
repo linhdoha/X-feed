@@ -75,11 +75,19 @@
             <p class="auto-note">Cần OAuth user token của X. Đăng thủ công vẫn hoạt động khi không có token.</p>
           </aside>
         </div>
-        <section id="edge-inbox" class="status-panel edge-inbox" aria-labelledby="edge-inbox-title" hidden>
-          <div class="status-top"><h2 id="edge-inbox-title">Bài đã Like từ Edge</h2><button id="clear-edge-inbox" class="text-button">Xóa danh sách</button></div>
-          <p class="edge-inbox-note">Chọn một link để đưa vào ô nhập. Veyra không đăng tự động; bạn xác nhận bằng nút Đăng lên Telegram.</p>
+        <section id="edge-inbox" class="status-panel edge-inbox" aria-labelledby="edge-inbox-title">
+          <div class="edge-inbox-heading">
+            <div><h2 id="edge-inbox-title">Bài đã Like từ Edge</h2><p class="edge-inbox-note">Lịch sử và tiến trình đăng được lưu trên máy.</p></div>
+            <div class="edge-auto"><span><strong>Tự đăng Telegram</strong><small id="edge-auto-status">Đang tắt</small></span><button id="edge-auto" class="switch" type="button" role="switch" aria-checked="false" aria-label="Tự đăng bài Like từ Edge"><span></span></button></div>
+          </div>
+          <p class="edge-inbox-note">Khi bật, bài chờ được đăng đến kênh và theo chế độ nội dung đang chọn, tối đa 3 bài cùng lúc. Vẫn có thể dùng link thủ công.</p>
+          <p id="edge-empty" class="edge-empty">Chưa có bài nào. Bật tiện ích Edge và nhấn Like để nhận link.</p>
           <ul id="edge-link-list" class="edge-link-list"></ul>
         </section>
+        <dialog id="edge-preview-dialog" class="edge-preview-dialog" aria-labelledby="edge-preview-title">
+          <div class="status-top"><h2 id="edge-preview-title">Xem trước video</h2><button id="edge-preview-close" class="secondary">Đóng</button></div>
+          <div id="edge-preview-image"></div>
+        </dialog>
       </section>
       <section id="settings" class="view" hidden>
         <div class="intro"><div><h1>Cài đặt</h1><p>Cá nhân hóa giao diện, kết nối dịch vụ và chọn nơi lưu video.</p></div></div>
@@ -141,7 +149,7 @@
           <div class="settings-content edge-settings">
             <p id="edge-bridge-status" class="field-note">Đang kiểm tra cầu nối trên máy này…</p>
             <p>Trên Edge, mở <code>edge://extensions</code>, bật <strong>Chế độ nhà phát triển</strong> và chọn <strong>Tải giải nén</strong>. Chọn thư mục <code>edge-extension</code> trong thư mục ứng dụng.</p>
-            <p>Ghép đôi một lần bằng mã bên dưới trong cửa sổ extension. Chỉ gửi URL bài viết từ các mạng được hỗ trợ; link không tự đăng lên Telegram.</p>
+            <p>Ghép đôi một lần bằng mã bên dưới trong cửa sổ extension. Chỉ gửi URL bài viết từ các mạng được hỗ trợ; bạn có thể bật tự đăng trong danh sách Like.</p>
             <div class="edge-pair-row"><button id="edge-pair" class="secondary">Tạo / xem mã ghép đôi</button><button id="edge-pair-rotate" class="secondary">Đổi mã</button><input id="edge-pairing-token" type="text" readonly hidden aria-label="Mã ghép đôi Edge"></div>
           </div>
         </div>
