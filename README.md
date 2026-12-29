@@ -8,7 +8,7 @@ Các tính năng Telegram, dịch và theo dõi được mô tả dưới đây 
 
 Mở **Cài đặt** để cấu hình bot và kênh. Trên màn hình chính, dán link bài viết hoặc video, chọn kênh và chế độ nội dung rồi nhấn **Đăng lên Telegram**. Hỗ trợ các link video/bài viết thông dụng, bao gồm link Threads có đuôi `/media`, YouTube Shorts, TikTok và Facebook Reels; link kênh, trang cá nhân và playlist không được nhận. Link YouTube có playlist chỉ tải video được chọn. Sau khi xử lý thành công, link đã gửi được xóa khỏi ô nhập; nếu có lỗi hoặc bạn đã nhập link khác, ô được giữ nguyên. Video được lưu trên máy; nhấn **Hiện tệp** để chọn tệp cuối trong Explorer. **Chỉ tải video** không cần cấu hình các dịch vụ.
 
-Trong **Cài đặt → Giao diện**, chọn thẻ xem trước Đêm xanh, Sáng, Đá phiến, Tím cực quang, Hoa anh đào, Rừng sâu hoặc theo hệ thống. Lựa chọn được ghi nhớ trên máy. Electron chạy giao diện và khay hệ thống; tiến trình Python cục bộ xử lý video, dịch và Telegram.
+Trong **Cài đặt → Giao diện**, chọn thẻ xem trước Đêm xanh, Sáng, Đá phiến, Tím cực quang, Hoa anh đào, Rừng sâu, Trạm tín hiệu hoặc theo hệ thống. Trạm tín hiệu có phong cách bảng điều khiển sci-fi với đường nét góc cạnh và sắc cam trên nền tối. Lựa chọn được ghi nhớ trên máy. Electron chạy giao diện và khay hệ thống; tiến trình Python cục bộ xử lý video, dịch và Telegram.
 
 Khả năng tải thực tế tùy thuộc vào video công khai, khu vực, giới hạn truy cập và hỗ trợ của yt-dlp; ứng dụng không hỗ trợ nhập tài khoản/cookie các nền tảng này. FFmpeg được đóng gói để ghép hình và tiếng khi nguồn cung cấp riêng. Nếu nguồn chỉ cung cấp hình không tiếng, ứng dụng sẽ cảnh báo. Với Threads, ứng dụng lấy video và text từ trang nhúng công khai; những bài không cho nhúng hoặc yêu cầu đăng nhập có thể không tải được.
 

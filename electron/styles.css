@@ -89,6 +89,21 @@
   --danger: #ffd0bc;
   --focus: #d8f59b;
 }
+:root[data-theme="signal"] {
+  color-scheme: dark;
+  --background: #110e15;
+  --sidebar: #181017;
+  --surface: #21171c;
+  --field: #302127;
+  --border: #bd7551;
+  --text: #fff3e7;
+  --muted: #d9c4bb;
+  --accent: #ff9a50;
+  --accent-text: #21110c;
+  --hover: #473036;
+  --danger: #ffb8a4;
+  --focus: #e4f87a;
+}
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--background); color: var(--text); font-size: 14px; }
 button, input, select { font: inherit; }
@@ -211,6 +226,7 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 10p
 .theme-aurora { --sample-bg: #17162b; --sample-field: #514d70; --sample-accent: #c5a6ff; }
 .theme-rose { --sample-bg: #fff4f5; --sample-field: #e8c6ce; --sample-accent: #b84067; border-color: #e8c6ce; }
 .theme-forest { --sample-bg: #10231e; --sample-field: #3d5d4d; --sample-accent: #b7e36a; }
+.theme-signal { --sample-bg: #110e15; --sample-field: #805039; --sample-accent: #ff9a50; border-color: #bd7551; border-radius: 0; box-shadow: inset 0 3px #ff9a50; }
 .field-note { color: var(--muted); font-weight: 400; }
 .channel-heading { margin-top: 26px; }
 .channel-heading span { color: var(--muted); display: block; font-size: 12px; margin-top: 5px; }
@@ -221,6 +237,73 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 10p
 .channel-actions { display: flex; align-items: center; gap: 16px; margin-top: 12px; }
 .folder-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .folder-row span { color: var(--muted); overflow-wrap: anywhere; }
+:root[data-theme="signal"] body {
+  background: linear-gradient(90deg, #28141c 0 4px, transparent 4px), var(--background);
+}
+:root[data-theme="signal"] .app-header {
+  border-bottom: 1px solid var(--accent);
+  box-shadow: inset 0 -7px #411e23, inset 0 -9px var(--accent);
+}
+:root[data-theme="signal"] .brand strong {
+  color: var(--accent);
+  font-weight: 800;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+:root[data-theme="signal"] .nav-item { font-weight: 700; }
+:root[data-theme="signal"] .nav-item.active { background: #482229; color: var(--text); }
+:root[data-theme="signal"] .nav-item.active::after { left: 0; right: 0; background: var(--focus); border-radius: 0; }
+:root[data-theme="signal"] .work-panel,
+:root[data-theme="signal"] .status-panel,
+:root[data-theme="signal"] .automation {
+  position: relative;
+  border-radius: 0;
+  border-color: var(--border);
+  background: var(--surface);
+}
+:root[data-theme="signal"] .work-panel::before,
+:root[data-theme="signal"] .status-panel::before,
+:root[data-theme="signal"] .automation::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 76px;
+  height: 5px;
+  background: repeating-linear-gradient(120deg, var(--accent) 0 10px, #482229 10px 15px);
+  pointer-events: none;
+}
+:root[data-theme="signal"] h1 { font-weight: 800; letter-spacing: -.025em; }
+:root[data-theme="signal"] h2 {
+  color: var(--accent);
+  font-weight: 800;
+  letter-spacing: .02em;
+  text-transform: uppercase;
+}
+:root[data-theme="signal"] label { letter-spacing: .02em; }
+:root[data-theme="signal"] input,
+:root[data-theme="signal"] select,
+:root[data-theme="signal"] .primary,
+:root[data-theme="signal"] .secondary,
+:root[data-theme="signal"] .theme-card,
+:root[data-theme="signal"] .theme-preview,
+:root[data-theme="signal"] .edge-thumb,
+:root[data-theme="signal"] .edge-preview-dialog,
+:root[data-theme="signal"] .global-error { border-radius: 0; }
+:root[data-theme="signal"] .primary { font-weight: 800; }
+:root[data-theme="signal"] .secondary { border-color: var(--border); }
+:root[data-theme="signal"] .auto-icon {
+  border: 1px solid var(--accent);
+  border-radius: 0;
+  color: var(--accent);
+}
+:root[data-theme="signal"] .presence,
+:root[data-theme="signal"] .status-dot { border-radius: 0; background: var(--focus); }
+:root[data-theme="signal"] progress,
+:root[data-theme="signal"] progress::-webkit-progress-value { border-radius: 0; }
+:root[data-theme="signal"] .switch,
+:root[data-theme="signal"] .switch > span { border-radius: 0; }
+:root[data-theme="signal"] .settings-section { border-top-color: var(--border); }
 @media (max-width: 900px) {
   .workspace-grid { grid-template-columns: 1fr; }
   .automation { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 8px 14px; align-items: center; }

@@ -4,7 +4,7 @@ const initializeTheme = require("./theme");
 
 function setup(saved = null, isLight = false, failSave = false) {
   const element = { dataset: {} };
-  const inputs = ["system", "dark", "light", "slate", "aurora", "rose", "forest"].map((value) => ({
+  const inputs = ["system", "dark", "light", "slate", "aurora", "rose", "forest", "signal"].map((value) => ({
     value, checked: false, addEventListener(_name, fn) { this.change = fn; },
   }));
   const media = { matches: isLight, addEventListener(_name, fn) { this.change = fn; } };
@@ -45,6 +45,16 @@ test("additional themes can be loaded and persisted", () => {
     assert.equal(ui.element.dataset.theme, nextTheme.value);
     assert.equal(ui.values.get("cliprelay-theme"), nextTheme.value);
   }
+});
+
+test("signal theme can be selected and restored", () => {
+  const ui = setup("dark");
+  const signal = ui.inputs.find((input) => input.value === "signal");
+  signal.checked = true;
+  signal.change();
+  assert.equal(ui.element.dataset.theme, "signal");
+  assert.equal(ui.values.get("cliprelay-theme"), "signal");
+  assert.equal(setup(ui.values.get("cliprelay-theme")).element.dataset.theme, "signal");
 });
 
 test("system theme follows OS changes and rejects invalid stored values", () => {
