@@ -4,6 +4,7 @@ import json
 import queue
 import sys
 import threading
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -58,6 +59,8 @@ class Service:
         self.status = "Sẵn sàng đăng video."
         self.detail = "Dán link bài viết hoặc video để bắt đầu."
         self.progress = 0
+        self.progress_known = False
+        self.download_speed_samples = []
         self.busy = False
         self.download_only = False
         self.last_file = None
@@ -90,6 +93,8 @@ class Service:
             "status": self.status,
             "detail": self.detail,
             "progress": self.progress,
+            "progressKnown": self.progress_known,
+            "downloadSpeedSamples": self.download_speed_samples,
             "busy": self.busy,
             "lastFile": str(self.last_file) if self.last_file else None,
             "canRetry": self.post_retry is not None,
@@ -217,6 +222,8 @@ class Service:
         self.last_file = None
         self.busy = True
         self.progress = 0
+        self.progress_known = False
+        self.download_speed_samples = []
         self.status = "Đang lấy video…"
         self.detail = "Vui lòng đợi. Tốc độ phụ thuộc vào kết nối và nguồn video."
         self._launch(self._download, normalized, folder, telegram, mode, None, self.x_token)
@@ -300,6 +307,8 @@ class Service:
         self.last_file = None
         self.busy = True
         self.progress = 0
+        self.progress_known = False
+        self.download_speed_samples = []
         self.status = "Đang xử lý bài X đã thích…"
         self.detail = f"Đang tải {post.url} và đăng tới {telegram[1]}."
         self._launch(self._download, post.url, folder, telegram, mode, post.text)
@@ -309,11 +318,15 @@ class Service:
             self.edge.event(*value)
         elif kind == "progress":
             self.status = "Đang tải video…"
+            self.progress_known = value is not None
             if value is not None:
                 self.progress = value
                 self.detail = f"Đã tải {value:.0f}%."
             else:
                 self.detail = "Đang tải, chưa xác định được tổng dung lượng."
+        elif kind == "download_speed":
+            self.download_speed_samples.append({"time": int(time.time() * 1000), "bytesPerSecond": value})
+            self.download_speed_samples = self.download_speed_samples[-60:]
         elif kind == "processing":
             self.status = "Đang hoàn tất…"
             self.detail = "Đang lưu tệp vào thư mục đã chọn."
@@ -338,6 +351,7 @@ class Service:
             self.active_like = None
             self.busy = False
             self.progress = 100
+            self.progress_known = True
             self.last_file = completed[-1]
             self.status = "Đã tải và đăng Telegram!" if posted else "Tải xong!"
             self.detail = f"Đã lưu {len(completed)} video. Tệp cuối: {self.last_file}"
@@ -358,6 +372,7 @@ class Service:
                 self._stop_monitor()
             self.busy = False
             self.progress = 100
+            self.progress_known = True
             self.last_file = retry.paths[-1]
             self.status = "Đã tải, nhưng chưa đăng hết lên Telegram."
             self.detail = f"Đã đăng {retry.sent}/{len(retry.paths)} video tới {retry.channel}. Tệp cuối: {self.last_file}. {message}"

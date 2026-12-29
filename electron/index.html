@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="vi" data-theme="dark">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,6 +7,7 @@
   <title>Veyra</title>
   <link rel="stylesheet" href="styles.css">
   <script src="theme.js" defer></script>
+  <script src="telemetry.js" defer></script>
   <script src="renderer.js" defer></script>
 </head>
 <body>
@@ -14,152 +15,162 @@
     <header class="app-header">
       <div class="brand">
         <img class="brand-mark" src="brand.svg" alt="">
-        <div><strong>Veyra</strong><span>Video đến Telegram</span></div>
+        <div><strong>Veyra</strong><span>Video to Telegram</span></div>
       </div>
-      <nav class="navigation" aria-label="Điều hướng">
-        <button class="nav-item active" data-view="workspace" aria-current="page">Không gian làm việc</button>
-        <button class="nav-item" data-view="settings">Cài đặt</button>
+      <nav class="navigation" aria-label="Navigation">
+        <button class="nav-item active" data-view="workspace" aria-current="page">Workspace</button>
+        <button class="nav-item" data-view="settings">Settings</button>
       </nav>
     </header>
     <main>
       <div id="global-error" class="global-error" role="alert" hidden></div>
       <section id="workspace" class="view">
         <div class="intro">
-          <div><h1>Từ link đến kênh</h1>
-          <p>Đưa video và nội dung bạn chọn đến Telegram, hoặc lưu về máy.</p></div>
-          <div class="tray-note"><span class="presence" aria-hidden="true"></span> Tiếp tục chạy trong khay khi đóng cửa sổ</div>
+          <div><h1>From link to channel</h1>
+          <p>Send video and content to Telegram, or save it to your device.</p></div>
+          <div class="tray-note"><span class="presence" aria-hidden="true"></span> Continues running in the system tray</div>
         </div>
         <div class="workspace-grid">
           <div class="work-column">
             <section class="work-panel" aria-labelledby="create-title">
               <div class="section-heading">
-                <div><h2 id="create-title">Tạo bài đăng</h2><p>X · Instagram · YouTube · TikTok · Facebook · Threads thử nghiệm</p></div>
+                <div><h2 id="create-title">Create post</h2><p>X · Instagram · YouTube · TikTok · Facebook · Threads (experimental)</p></div>
               </div>
-              <label for="url">Link bài viết hoặc video</label>
+              <label for="url">Post or video URL</label>
               <div class="url-row">
-                <input id="url" type="url" autocomplete="off" spellcheck="false" placeholder="Dán link video vào đây">
-                <button id="paste" class="secondary">Dán link</button>
+                <input id="url" type="url" autocomplete="off" spellcheck="false" placeholder="Paste a video link">
+                <button id="paste" class="secondary">Paste</button>
               </div>
               <div class="form-grid">
-                <div><label for="channel">Kênh Telegram</label><select id="channel"></select></div>
-                <div><label for="mode">Nội dung bài đăng</label><select id="mode">
-                  <option value="translate">Dịch sang tiếng Anh</option>
-                  <option value="original">Giữ nguyên nội dung</option>
-                  <option value="english_only">Chỉ giữ text tiếng Anh</option>
-                  <option value="translate_vi">Dịch sang tiếng Việt</option>
+                <div><label for="channel">Telegram channel</label><select id="channel"></select></div>
+                <div><label for="mode">Post content</label><select id="mode">
+                  <option value="translate">Translate to English</option>
+                  <option value="original">Keep original content</option>
+                  <option value="english_only">Keep English text only</option>
+                  <option value="translate_vi">Translate to Vietnamese</option>
                 </select></div>
               </div>
               <div class="actions">
-                <button id="post" class="primary">Đăng lên Telegram <span aria-hidden="true">↗</span></button>
-                <button id="download" class="secondary">Chỉ tải video</button>
+                <button id="post" class="primary">Post to Telegram <span aria-hidden="true">↗</span></button>
+                <button id="download" class="secondary">Download only</button>
               </div>
-              <p class="hint">Chỉ tải và đăng nội dung bạn có quyền sử dụng.</p>
+              <p class="hint">Only download and post content you have permission to use.</p>
             </section>
             <section class="status-panel" aria-labelledby="status-heading">
-              <div class="status-top"><h2 id="status-heading">Tiến trình</h2><button id="retry" class="text-button" hidden>Thử đăng lại</button></div>
-              <div class="status-line"><span class="status-dot" aria-hidden="true"></span><strong id="status">Đang khởi động…</strong></div>
-              <p id="detail" class="detail">Đang kết nối bộ xử lý.</p>
-              <div class="progress-label"><span>Tải video</span><span id="progress-value">0%</span></div>
-              <progress id="progress" max="100" value="0" aria-label="Tiến trình tải video"></progress>
-              <div class="file-actions"><button id="reveal" class="text-button" disabled>Hiện tệp ↗</button><button id="open-folder" class="text-button">Mở thư mục ↗</button></div>
+              <div class="status-top"><h2 id="status-heading">Download &amp; post</h2><button id="retry" class="text-button" hidden>Retry posting</button></div>
+              <div class="status-line"><span id="task-status-dot" class="status-dot" aria-hidden="true"></span><strong id="status">Starting…</strong></div>
+              <p id="detail" class="detail">Connecting to the backend.</p>
+              <div class="progress-label"><span>Video download</span><span id="progress-value">—</span></div>
+              <progress id="progress" max="100" aria-label="Video download progress"></progress>
+              <div class="speed-panel" aria-label="Download speed">
+                <div class="speed-heading"><strong>Download speed</strong><span id="speed-value">No samples</span></div>
+                <svg id="speed-chart" viewBox="0 0 300 70" preserveAspectRatio="none" role="img" aria-label="Download speed samples"></svg>
+                <p id="speed-note">Speed appears when the downloader reports it.</p>
+              </div>
+              <div class="file-actions"><button id="reveal" class="text-button" disabled>Show file ↗</button><button id="open-folder" class="text-button">Open folder ↗</button></div>
             </section>
           </div>
           <aside class="automation">
             <div class="auto-icon" aria-hidden="true">↻</div>
-            <h2>Tự động từ X</h2>
-            <p>Theo dõi lượt thích mới có video và đăng lên kênh đã chọn.</p>
+            <h2>X likes monitor</h2>
+            <p>Watch for new liked videos and post them to the selected channel.</p>
             <div class="auto-control">
-              <div><strong>Theo dõi lượt thích</strong><span id="monitor-status">Đang tắt</span></div>
-              <button id="monitor" class="switch" type="button" role="switch" aria-checked="false" aria-label="Theo dõi lượt thích X"><span></span></button>
+              <div><strong>Likes monitoring</strong><span id="monitor-status">Off</span></div>
+              <button id="monitor" class="switch" type="button" role="switch" aria-checked="false" aria-label="Monitor X likes"><span></span></button>
             </div>
-            <p class="auto-note">Cần OAuth user token của X. Đăng thủ công vẫn hoạt động khi không có token.</p>
+            <p class="auto-note">Requires an X OAuth user token. Manual posting works without it.</p>
           </aside>
         </div>
         <section id="edge-inbox" class="status-panel edge-inbox" aria-labelledby="edge-inbox-title">
           <div class="edge-inbox-heading">
-            <div><h2 id="edge-inbox-title">Bài đã Like từ Edge</h2><p class="edge-inbox-note">Lịch sử và tiến trình đăng được lưu trên máy.</p></div>
-            <div class="edge-auto"><span><strong>Tự đăng Telegram</strong><small id="edge-auto-status">Đang tắt</small></span><button id="edge-auto" class="switch" type="button" role="switch" aria-checked="false" aria-label="Tự đăng bài Like từ Edge"><span></span></button></div>
+            <div><h2 id="edge-inbox-title">Edge like history</h2><p class="edge-inbox-note" id="edge-count">0 items</p></div>
+            <div class="edge-auto"><span><strong>Auto-post</strong><small id="edge-auto-status">Off</small></span><button id="edge-auto" class="switch" type="button" role="switch" aria-checked="false" aria-label="Automatically post Edge likes to Telegram"><span></span></button></div>
           </div>
-          <p class="edge-inbox-note">Khi bật, bài chờ được đăng đến kênh và theo chế độ nội dung đang chọn, tối đa 3 bài cùng lúc. Vẫn có thể dùng link thủ công.</p>
-          <p id="edge-empty" class="edge-empty">Chưa có bài nào. Bật tiện ích Edge và nhấn Like để nhận link.</p>
-          <ul id="edge-link-list" class="edge-link-list"></ul>
+          <p class="edge-inbox-note">Up to three Edge tasks at once, including previews and manual tasks. Auto-post uses the channel and content mode selected when enabled.</p>
+          <p id="edge-empty" class="edge-empty">No items yet. Enable the Edge extension and like a post to receive its link.</p>
+          <ul id="edge-link-list" class="edge-link-list" tabindex="0" aria-label="Edge like history, scrollable"></ul>
+        </section>
+        <section id="edge-activity" class="status-panel edge-activity" aria-labelledby="edge-activity-title">
+          <div class="activity-heading"><div><h2 id="edge-activity-title">Edge posting activity</h2><p>Last 28 days · retained Edge history only</p></div><div class="activity-total"><strong id="activity-total">0</strong><span>retained posts</span></div></div>
+          <div id="activity-grid" class="activity-grid" role="list" aria-label="Posts by day"></div>
+          <p class="activity-note">Each cell is one day. Removing a history item also removes it from these counts; reposting can change its date.</p>
         </section>
         <dialog id="edge-preview-dialog" class="edge-preview-dialog" aria-labelledby="edge-preview-title">
-          <div class="status-top"><h2 id="edge-preview-title">Xem trước video</h2><button id="edge-preview-close" class="secondary">Đóng</button></div>
+          <div class="status-top"><h2 id="edge-preview-title">Video preview</h2><button id="edge-preview-close" class="secondary">Close</button></div>
           <div id="edge-preview-image"></div>
         </dialog>
       </section>
       <section id="settings" class="view" hidden>
-        <div class="intro"><div><h1>Cài đặt</h1><p>Cá nhân hóa giao diện, kết nối dịch vụ và chọn nơi lưu video.</p></div></div>
+        <div class="intro"><div><h1>Settings</h1><p>Customize the interface, connect services, and choose where videos are saved.</p></div></div>
         <div class="settings-section">
-          <div class="settings-heading"><h2>Giao diện</h2><p>Chọn giao diện phù hợp với không gian làm việc của bạn.</p></div>
+          <div class="settings-heading"><h2>Appearance</h2><p>Choose your workspace theme.</p></div>
           <fieldset class="settings-content theme-choices">
-            <legend>Chọn giao diện</legend>
+            <legend>Choose a theme</legend>
             <div class="theme-grid">
               <label class="theme-option">
                 <input type="radio" name="theme" value="system">
-                <span class="theme-card"><span class="theme-preview theme-system" aria-hidden="true"><i></i><i></i><i></i></span><strong>Theo hệ thống</strong><small>Tự đổi sáng / tối</small></span>
+                <span class="theme-card"><span class="theme-preview theme-system" aria-hidden="true"><i></i><i></i><i></i></span><strong>System</strong><small>Follow light / dark mode</small></span>
               </label>
               <label class="theme-option">
                 <input type="radio" name="theme" value="dark">
-                <span class="theme-card"><span class="theme-preview theme-dark" aria-hidden="true"><i></i><i></i><i></i></span><strong>Đêm xanh</strong><small>Dịu mắt, tập trung</small></span>
+                <span class="theme-card"><span class="theme-preview theme-dark" aria-hidden="true"><i></i><i></i><i></i></span><strong>Midnight</strong><small>Calm and focused</small></span>
               </label>
               <label class="theme-option">
                 <input type="radio" name="theme" value="light">
-                <span class="theme-card"><span class="theme-preview theme-light" aria-hidden="true"><i></i><i></i><i></i></span><strong>Sáng</strong><small>Rõ ràng, thoáng đãng</small></span>
+                <span class="theme-card"><span class="theme-preview theme-light" aria-hidden="true"><i></i><i></i><i></i></span><strong>Light</strong><small>Clear and bright</small></span>
               </label>
               <label class="theme-option">
                 <input type="radio" name="theme" value="slate">
-                <span class="theme-card"><span class="theme-preview theme-slate" aria-hidden="true"><i></i><i></i><i></i></span><strong>Đá phiến</strong><small>Trầm, tương phản ấm</small></span>
+                <span class="theme-card"><span class="theme-preview theme-slate" aria-hidden="true"><i></i><i></i><i></i></span><strong>Slate</strong><small>Warm contrast</small></span>
               </label>
               <label class="theme-option">
                 <input type="radio" name="theme" value="aurora">
-                <span class="theme-card"><span class="theme-preview theme-aurora" aria-hidden="true"><i></i><i></i><i></i></span><strong>Tím cực quang</strong><small>Đêm sâu, điểm nhấn tím</small></span>
+                <span class="theme-card"><span class="theme-preview theme-aurora" aria-hidden="true"><i></i><i></i><i></i></span><strong>Aurora</strong><small>Deep violet accents</small></span>
               </label>
               <label class="theme-option">
                 <input type="radio" name="theme" value="rose">
-                <span class="theme-card"><span class="theme-preview theme-rose" aria-hidden="true"><i></i><i></i><i></i></span><strong>Hoa anh đào</strong><small>Sáng ấm, sắc hồng dịu</small></span>
+                <span class="theme-card"><span class="theme-preview theme-rose" aria-hidden="true"><i></i><i></i><i></i></span><strong>Rose</strong><small>Soft and warm</small></span>
               </label>
               <label class="theme-option">
                 <input type="radio" name="theme" value="forest">
-                <span class="theme-card"><span class="theme-preview theme-forest" aria-hidden="true"><i></i><i></i><i></i></span><strong>Rừng sâu</strong><small>Xanh trầm, nhấn màu lá</small></span>
+                <span class="theme-card"><span class="theme-preview theme-forest" aria-hidden="true"><i></i><i></i><i></i></span><strong>Forest</strong><small>Deep green and leaf accents</small></span>
               </label>
               <label class="theme-option">
                 <input type="radio" name="theme" value="signal">
-                <span class="theme-card"><span class="theme-preview theme-signal" aria-hidden="true"><i></i><i></i><i></i></span><strong>Trạm tín hiệu</strong><small>Bảng điều khiển sci-fi</small></span>
+                <span class="theme-card"><span class="theme-preview theme-signal" aria-hidden="true"><i></i><i></i><i></i></span><strong>Signal station</strong><small>Analog control console</small></span>
               </label>
             </div>
           </fieldset>
         </div>
         <div class="settings-section">
-          <div class="settings-heading"><h2>Telegram</h2><p>Token được lưu trong Windows Credential Manager.</p></div>
+          <div class="settings-heading"><h2>Telegram</h2><p>The token is stored in Windows Credential Manager.</p></div>
           <div class="settings-content">
-            <label for="telegram-token">Token bot <span id="telegram-saved" class="field-note"></span></label>
-            <div class="input-actions"><input id="telegram-token" type="password" autocomplete="off" placeholder="Nhập token mới để lưu"><button id="save-telegram" class="secondary">Lưu</button><button id="delete-telegram" class="secondary">Xóa</button></div>
-            <div class="channel-heading"><h3>Kênh đã lưu</h3><span>Chọn tên dễ nhớ và username hoặc ID kênh.</span></div>
+            <label for="telegram-token">Bot token <span id="telegram-saved" class="field-note"></span></label>
+            <div class="input-actions"><input id="telegram-token" type="password" autocomplete="off" placeholder="Enter a new token"><button id="save-telegram" class="secondary">Save</button><button id="delete-telegram" class="secondary">Delete</button></div>
+            <div class="channel-heading"><h3>Saved channels</h3><span>Choose a name and a channel username or ID.</span></div>
             <ul id="channel-list" class="channel-list"></ul>
-            <div class="form-grid"><div><label for="channel-name">Tên gợi nhớ</label><input id="channel-name" maxlength="80"></div><div><label for="channel-id">Username / ID</label><input id="channel-id" placeholder="@ten_kenh hoặc -100…"></div></div>
-            <div class="channel-actions"><button id="save-channel" class="secondary">Thêm kênh</button><button id="cancel-channel" class="text-button" hidden>Hủy sửa</button></div>
+            <div class="form-grid"><div><label for="channel-name">Display name</label><input id="channel-name" maxlength="80"></div><div><label for="channel-id">Username / ID</label><input id="channel-id" placeholder="@channel or -100…"></div></div>
+            <div class="channel-actions"><button id="save-channel" class="secondary">Add channel</button><button id="cancel-channel" class="text-button" hidden>Cancel edit</button></div>
           </div>
         </div>
         <div class="settings-section">
-          <div class="settings-heading"><h2>Theo dõi X</h2><p>OAuth chỉ cần cho chế độ tự động.</p></div>
+          <div class="settings-heading"><h2>X monitoring</h2><p>OAuth is only required for automatic monitoring.</p></div>
           <div class="settings-content"><label for="x-token">OAuth user token <span id="x-saved" class="field-note"></span></label>
-            <div class="input-actions"><input id="x-token" type="password" autocomplete="off" placeholder="Nhập token mới để lưu"><button id="save-x" class="secondary">Lưu</button><button id="delete-x" class="secondary">Xóa</button></div>
+            <div class="input-actions"><input id="x-token" type="password" autocomplete="off" placeholder="Enter a new token"><button id="save-x" class="secondary">Save</button><button id="delete-x" class="secondary">Delete</button></div>
           </div>
         </div>
         <div class="settings-section">
-          <div class="settings-heading"><h2>Tiện ích Edge</h2><p>Nhận link bài viết khi bạn bấm Like trong tab trình duyệt.</p></div>
+          <div class="settings-heading"><h2>Edge extension</h2><p>Receive links when you like posts in the browser.</p></div>
           <div class="settings-content edge-settings">
-            <p id="edge-bridge-status" class="field-note">Đang kiểm tra cầu nối trên máy này…</p>
-            <p>Trên Edge, mở <code>edge://extensions</code>, bật <strong>Chế độ nhà phát triển</strong> và chọn <strong>Tải giải nén</strong>. Chọn thư mục <code>edge-extension</code> trong thư mục ứng dụng.</p>
-            <p>Ghép đôi một lần bằng mã bên dưới trong cửa sổ extension. Chỉ gửi URL bài viết từ các mạng được hỗ trợ; bạn có thể bật tự đăng trong danh sách Like.</p>
-            <div class="edge-pair-row"><button id="edge-pair" class="secondary">Tạo / xem mã ghép đôi</button><button id="edge-pair-rotate" class="secondary">Đổi mã</button><input id="edge-pairing-token" type="text" readonly hidden aria-label="Mã ghép đôi Edge"></div>
+            <p id="edge-bridge-status" class="field-note">Checking the local bridge…</p>
+            <p>In Edge, open <code>edge://extensions</code>, enable <strong>Developer mode</strong>, and choose <strong>Load unpacked</strong>. Select the <code>edge-extension</code> folder in the app directory.</p>
+            <p>Pair once using the code below in the extension popup. Only post URLs from supported platforms are sent; auto-post can be enabled in the likes list.</p>
+            <div class="edge-pair-row"><button id="edge-pair" class="secondary">Create / show pairing code</button><button id="edge-pair-rotate" class="secondary">Rotate code</button><input id="edge-pairing-token" type="text" readonly hidden aria-label="Edge pairing code"></div>
           </div>
         </div>
         <div class="settings-section">
-          <div class="settings-heading"><h2>Video &amp; nội dung</h2><p>Gói dịch ngoại tuyến được tải một lần khi cần.</p></div>
-          <div class="settings-content"><label>Thư mục lưu video</label><div class="folder-row"><span id="folder">Đang tải…</span><button id="choose-folder" class="secondary">Đổi thư mục</button></div></div>
+          <div class="settings-heading"><h2>Video &amp; content</h2><p>Offline translation packages are downloaded when needed.</p></div>
+          <div class="settings-content"><label>Download folder</label><div class="folder-row"><span id="folder">Loading…</span><button id="choose-folder" class="secondary">Change folder</button></div></div>
         </div>
       </section>
     </main>

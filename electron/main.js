@@ -28,7 +28,7 @@ let nextId = 0;
 let isQuitting = false;
 let requestingQuit = false;
 let edgeBridge;
-let edgeBridgeStatus = "Đang khởi động cầu nối Edge…";
+let edgeBridgeStatus = "Starting the Edge bridge…";
 const pending = new Map();
 
 function sendToWindow(event, data) {
@@ -52,13 +52,13 @@ function startBackend() {
     try {
       message = JSON.parse(line);
     } catch {
-      sendToWindow("backend_error", "Phản hồi từ bộ xử lý không hợp lệ.");
+      sendToWindow("backend_error", "Invalid response from the backend.");
       return;
     }
     if (message.event) {
       if (message.event === "state") currentState = message.data;
       if (message.event === "background_error" && mainWindow && !mainWindow.isVisible() && Notification.isSupported()) {
-        new Notification({ title: "Veyra", body: "Đã dừng xử lý tự động. Mở ứng dụng để kiểm tra." }).show();
+        new Notification({ title: "Veyra", body: "Automatic processing stopped. Open the app to check." }).show();
       }
       sendToWindow(message.event, message.data);
       return;
@@ -76,10 +76,10 @@ function startBackend() {
   const fail = () => {
     for (const request of pending.values()) {
       clearTimeout(request.timer);
-      request.reject(new Error("Bộ xử lý đã dừng. Hãy mở lại ứng dụng."));
+      request.reject(new Error("The backend stopped. Restart the app."));
     }
     pending.clear();
-    if (!isQuitting) sendToWindow("backend_error", "Bộ xử lý đã dừng. Hãy mở lại ứng dụng.");
+    if (!isQuitting) sendToWindow("backend_error", "The backend stopped. Restart the app.");
   };
   backend.stdin.on("error", fail);
   backend.on("error", fail);
@@ -87,22 +87,22 @@ function startBackend() {
 }
 
 function command(method, params = {}) {
-  if (!allowedMethods.has(method)) return Promise.reject(new Error("Yêu cầu không được hỗ trợ."));
+  if (!allowedMethods.has(method)) return Promise.reject(new Error("Unsupported request."));
   if (!backend || backend.exitCode !== null || backend.stdin.destroyed) {
-    return Promise.reject(new Error("Bộ xử lý chưa sẵn sàng."));
+    return Promise.reject(new Error("The backend is not ready."));
   }
   return new Promise((resolve, reject) => {
     const id = ++nextId;
     const timer = setTimeout(() => {
       pending.delete(id);
-      reject(new Error("Bộ xử lý không phản hồi. Hãy mở lại ứng dụng."));
+      reject(new Error("The backend is not responding. Restart the app."));
     }, 30000);
     pending.set(id, { resolve, reject, timer });
     backend.stdin.write(JSON.stringify({ id, method, params }) + "\n", "utf8", (error) => {
       if (error && pending.has(id)) {
         clearTimeout(timer);
         pending.delete(id);
-        reject(new Error("Không kết nối được bộ xử lý."));
+        reject(new Error("Could not connect to the backend."));
       }
     });
   });
@@ -111,14 +111,14 @@ function command(method, params = {}) {
 function loadEdgeToken() {
   if (!fs.existsSync(edgeTokenPath)) return null;
   if (!safeStorage.isEncryptionAvailable()) {
-    throw new Error("Windows Credential Manager chưa sẵn sàng để mở mã ghép đôi Edge.");
+    throw new Error("Windows Credential Manager is not ready to open the Edge pairing code.");
   }
   return safeStorage.decryptString(fs.readFileSync(edgeTokenPath));
 }
 
 function getEdgeToken() {
   if (!safeStorage.isEncryptionAvailable()) {
-    throw new Error("Không thể mã hóa mã ghép đôi trên thiết bị này.");
+    throw new Error("Cannot encrypt the pairing code on this device.");
   }
   const saved = loadEdgeToken();
   if (saved) return saved;
@@ -130,7 +130,7 @@ function getEdgeToken() {
 
 function rotateEdgeToken() {
   if (!safeStorage.isEncryptionAvailable()) {
-    throw new Error("Không thể mã hóa mã ghép đôi trên thiết bị này.");
+    throw new Error("Cannot encrypt the pairing code on this device.");
   }
   const token = randomBytes(32).toString("hex");
   fs.mkdirSync(path.dirname(edgeTokenPath), { recursive: true });
@@ -144,7 +144,7 @@ async function receiveEdgeLike(post) {
   });
   sendToWindow("state", updated);
   if (mainWindow && !mainWindow.isVisible() && Notification.isSupported()) {
-    new Notification({ title: "Veyra", body: `Đã nhận link Like từ ${post.source}. Mở Veyra để xử lý.` }).show();
+    new Notification({ title: "Veyra", body: `Received a liked link from ${post.source}. Open Veyra to process it.` }).show();
   }
 }
 
@@ -152,9 +152,9 @@ async function startEdgeBridge() {
   edgeBridge = createEdgeBridge({ tokenProvider: loadEdgeToken, onLike: receiveEdgeLike });
   try {
     await edgeBridge.listen();
-    edgeBridgeStatus = "Cầu nối Edge đang chạy trên máy này.";
+    edgeBridgeStatus = "The Edge bridge is running on this device.";
   } catch (error) {
-    edgeBridgeStatus = `Không khởi động được cầu nối Edge: ${error.message}`;
+    edgeBridgeStatus = `Could not start the Edge bridge: ${error.message}`;
     console.error(edgeBridgeStatus);
   }
 }
@@ -171,8 +171,8 @@ async function requestQuit() {
   try {
     if (currentState && (currentState.busy || currentState.monitorRunning || currentState.canRetry || currentState.queued || currentState.edgeRunning)) {
       const { response } = await dialog.showMessageBox(mainWindow, {
-        type: "warning", title: "Thoát Veyra?", buttons: ["Ở lại", "Thoát"], defaultId: 0, cancelId: 0,
-        message: "Theo dõi sẽ dừng; tiến trình và hàng chờ X chỉ được giữ khi ứng dụng còn chạy. Bài Edge đang gửi có thể đã được Telegram nhận; hãy kiểm tra kênh trước khi đăng lại.",
+        type: "warning", title: "Quit Veyra?", buttons: ["Stay", "Quit"], defaultId: 0, cancelId: 0,
+        message: "Monitoring will stop; X progress and queued posts are only retained while the app runs. Telegram may already have received an Edge post in progress; check the channel before reposting.",
       });
       if (response !== 1) return;
     }
@@ -212,8 +212,8 @@ function createTray() {
   tray = new Tray(icon);
   tray.setToolTip("Veyra");
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: "Mở ứng dụng", click: () => { mainWindow.show(); mainWindow.focus(); } },
-    { label: "Thoát", click: requestQuit },
+    { label: "Open Veyra", click: () => { mainWindow.show(); mainWindow.focus(); } },
+    { label: "Quit", click: requestQuit },
   ]));
   tray.on("click", () => { mainWindow.show(); mainWindow.focus(); });
 }
@@ -239,13 +239,13 @@ ipcMain.handle("edge-thumbnail", (event, id) => {
   const job = currentState?.edgeJobs?.find((item) => item.id === id);
   if (!job?.thumbnail) return null;
   const file = fs.statSync(job.thumbnail);
-  if (!file.isFile() || file.size > 2 * 1024 * 1024) throw new Error("Ảnh xem trước không hợp lệ.");
+  if (!file.isFile() || file.size > 2 * 1024 * 1024) throw new Error("Invalid preview image.");
   return `data:image/jpeg;base64,${fs.readFileSync(job.thumbnail).toString("base64")}`;
 });
 ipcMain.handle("edge-open-video", async (event, id) => {
   if (!trusted(event) || typeof id !== "string") throw new Error("Yêu cầu không được phép.");
   const job = currentState?.edgeJobs?.find((item) => item.id === id);
-  if (!job?.video || !fs.existsSync(job.video)) throw new Error("Không tìm thấy video đã tải. Hãy xem trước lại.");
+  if (!job?.video || !fs.existsSync(job.video)) throw new Error("Downloaded video not found. Generate the preview again.");
   const error = await shell.openPath(job.video);
   if (error) throw new Error(error);
 });
@@ -256,38 +256,38 @@ ipcMain.handle("paste", (event) => {
 ipcMain.handle("choose-folder", async (event) => {
   if (!trusted(event)) throw new Error("Yêu cầu không được phép.");
   const result = await dialog.showOpenDialog(mainWindow, {
-    title: "Chọn thư mục lưu video", properties: ["openDirectory"],
+    title: "Choose a download folder", properties: ["openDirectory"],
     defaultPath: currentState?.folder,
   });
   return result.canceled ? null : command("set_folder", { folder: result.filePaths[0] });
 });
 ipcMain.handle("open-folder", async (event) => {
   if (!trusted(event)) throw new Error("Yêu cầu không được phép.");
-  if (!currentState?.folder) throw new Error("Chưa chọn thư mục lưu video.");
+  if (!currentState?.folder) throw new Error("No download folder selected.");
   const error = await shell.openPath(currentState.folder);
   if (error) throw new Error(error);
 });
 ipcMain.handle("reveal-file", async (event) => {
   if (!trusted(event)) throw new Error("Yêu cầu không được phép.");
   if (!currentState?.lastFile || !fs.existsSync(currentState.lastFile)) {
-    throw new Error("Không tìm thấy tệp đã tải. Tệp có thể đã bị di chuyển hoặc xóa.");
+    throw new Error("The downloaded file was not found. It may have been moved or deleted.");
   }
   shell.showItemInFolder(currentState.lastFile);
 });
 const confirmations = {
-  discard: ["Bỏ lần đăng chưa hoàn tất?", "Tải bài mới sẽ bỏ khả năng thử đăng lại các video trước."],
-  retry: ["Thử đăng lại?", "Hãy kiểm tra kênh trước: nội dung chưa được xác nhận có thể đã đăng khi kết nối gián đoạn."],
-  deleteToken: ["Xóa token?", "Token đã lưu sẽ bị xóa khỏi Windows Credential Manager."],
-  deleteChannel: ["Xóa kênh?", "Kênh sẽ bị xóa khỏi danh sách trên máy."],
-  clearEdgeInbox: ["Xóa link đã nhận từ Edge?", "Các link đang chờ trong danh sách Veyra sẽ bị xóa."],
-  rotateEdgePairing: ["Đổi mã ghép đôi Edge?", "Extension đang dùng mã cũ sẽ không thể gửi link cho đến khi bạn cập nhật mã mới."],
-  enableEdgePosting: ["Bật tự đăng bài Like?", "Các bài Edge đang chờ và lượt Like mới sẽ được đăng tới kênh đang chọn, tối đa 3 bài song song. Hãy đảm bảo bạn có quyền sử dụng nội dung."],
+  discard: ["Discard the incomplete post?", "Starting a new download removes the ability to retry the previous videos."],
+  retry: ["Retry posting?", "Check the channel first: unconfirmed content may have been posted before the connection was interrupted."],
+  deleteToken: ["Delete token?", "The saved token will be removed from Windows Credential Manager."],
+  deleteChannel: ["Delete channel?", "The channel will be removed from the local list."],
+  clearEdgeInbox: ["Clear Edge links?", "Waiting links will be removed from the Veyra list."],
+  rotateEdgePairing: ["Rotate the Edge pairing code?", "Extensions using the old code cannot send links until updated."],
+  enableEdgePosting: ["Enable automatic posting?", "Waiting and new Edge likes will be posted to the selected channel, up to three at a time. Make sure you have permission to use the content."],
 };
 ipcMain.handle("confirm", async (event, key) => {
   if (!trusted(event) || !Object.hasOwn(confirmations, key)) throw new Error("Yêu cầu không được phép.");
   const [title, message] = confirmations[key];
   const { response } = await dialog.showMessageBox(mainWindow, {
-    type: "warning", title, message, buttons: ["Hủy", "Tiếp tục"], defaultId: 0, cancelId: 0,
+    type: "warning", title, message, buttons: ["Cancel", "Continue"], defaultId: 0, cancelId: 0,
   });
   return response === 1;
 });
@@ -307,7 +307,7 @@ if (!app.requestSingleInstanceLock()) {
     } catch (error) {
       tray = null;
       mainWindow.webContents.once("did-finish-load", () => {
-        sendToWindow("notice", `Không khởi động được khay hệ thống: ${error.message}. Đóng cửa sổ sẽ thoát ứng dụng.`);
+        sendToWindow("notice", `Could not start the system tray: ${error.message}. Closing the window will quit the app.`);
       });
     }
   });

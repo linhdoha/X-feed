@@ -81,6 +81,38 @@ class ElectronServiceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "OAuth"):
             self.service.toggle_monitor(True, "@news")
 
+    def test_download_telemetry_is_bounded_and_reset_for_new_task(self):
+        with patch.object(self.service, "_launch"):
+            self.service.start("https://x.com/user/status/123", download_only=True)
+        self.assertFalse(self.service.state()["progressKnown"])
+        self.service.handle_event("progress", 32)
+        self.service.handle_event("progress", None)
+        self.assertFalse(self.service.state()["progressKnown"])
+        for value in range(65):
+            self.service.handle_event("download_speed", value)
+        samples = self.service.state()["downloadSpeedSamples"]
+        self.assertEqual(len(samples), 60)
+        self.assertEqual(samples[0]["bytesPerSecond"], 5)
+        self.assertEqual(samples[-1]["bytesPerSecond"], 64)
+        self.service.busy = False
+        with patch.object(self.service, "_launch"):
+            self.service.start("https://x.com/user/status/456", download_only=True)
+        self.assertEqual(self.service.state()["downloadSpeedSamples"], [])
+        self.assertFalse(self.service.state()["progressKnown"])
+
+    def test_edge_download_progress_is_structured_without_speed_events(self):
+        job_id = str(uuid.uuid4())
+        self.service.edge.add(job_id, "https://x.com/user/status/123", "X", 0)
+        job = self.service.edge.find(job_id)
+        job["status"] = "downloading"
+        self.service.edge.event(job_id, "progress", 46.5)
+        self.assertEqual(job["downloadProgress"], 46.5)
+        self.service.edge.event(job_id, "progress", None)
+        self.assertIsNone(job["downloadProgress"])
+        events = queue.Queue()
+        JobEvents(events, job_id, self.path).put(("download_speed", 512))
+        self.assertTrue(events.empty())
+
     def test_retry_preserves_confirmed_posts_and_rejects_missing_files(self):
         video = self.path / "video.mp4"
         video.write_bytes(b"video")

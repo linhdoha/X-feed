@@ -1,5 +1,6 @@
 import os
 import ctypes
+import math
 import queue
 import re
 import subprocess
@@ -934,6 +935,9 @@ class App(tk.Tk):
                 total = data.get("total_bytes") or data.get("total_bytes_estimate")
                 percent = min(100, data.get("downloaded_bytes", 0) * 100 / total) if total else None
                 self.events.put(("progress", percent))
+                speed = data.get("speed")
+                if isinstance(speed, (int, float)) and math.isfinite(speed) and speed >= 0:
+                    self.events.put(("download_speed", speed))
             elif data["status"] == "finished":
                 self.events.put(("processing", None))
 

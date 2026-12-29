@@ -143,6 +143,17 @@ class DownloadTelegramTests(unittest.TestCase):
         self.assertTrue(Path(FakeDownloader.options["ffmpeg_location"]).is_file())
         self.assertEqual(self.state.events.get_nowait(), ("done", (self.paths, False, None)))
 
+    def test_download_hook_reports_only_measured_finite_speeds(self):
+        app.App._download(self.state, "https://x.com/u/status/1", Path(self.temp.name), None)
+        self.state.events.get_nowait()
+        hook = FakeDownloader.options["progress_hooks"][0]
+        hook({"status": "downloading", "downloaded_bytes": 50, "total_bytes": 100, "speed": 2048})
+        self.assertEqual(self.state.events.get_nowait(), ("progress", 50))
+        self.assertEqual(self.state.events.get_nowait(), ("download_speed", 2048))
+        hook({"status": "downloading", "speed": float("nan")})
+        self.assertEqual(self.state.events.get_nowait(), ("progress", None))
+        self.assertTrue(self.state.events.empty())
+
     def test_video_only_source_warns_when_downloading_or_posting(self):
         def video_only(downloader, url, download=True, ie_key=None):
             downloader.processor.paths.extend(self.paths)

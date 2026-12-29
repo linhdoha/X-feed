@@ -27,6 +27,8 @@ class JobEvents:
 
     def put(self, event):
         kind, value = event
+        if kind == "download_speed":
+            return
         if kind == "sending":
             acknowledged = queue.Queue(maxsize=1)
             self.events.put(("edge_event", (self.job_id, kind, value, acknowledged)))
@@ -209,6 +211,7 @@ class EdgeJobs:
             job["priorStatus"] = job["status"]
         job.update(status="previewing" if preview else "downloading",
                    detail="Đang tải video xem trước." if preview else "Đang tải video.",
+                   downloadProgress=None,
                    channel=job.get("channel") if preview else self.channel)
         try:
             self.save()
@@ -231,6 +234,7 @@ class EdgeJobs:
         import time
         job = self.find(id)
         if kind == "progress":
+            job["downloadProgress"] = value
             job["detail"] = f"Đang tải {value:.0f}%." if value is not None else "Đang tải video."
             return
         if kind == "processing":

@@ -72,5 +72,5 @@ test("a failed theme save is reported instead of silently ignored", () => {
   slate.checked = true;
   slate.change();
   assert.equal(ui.element.dataset.theme, "slate");
-  assert.match(ui.errors[0], /Không lưu được/);
+  assert.match(ui.errors[0], /Could not save/);
 });

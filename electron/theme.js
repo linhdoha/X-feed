@@ -9,7 +9,7 @@
       const saved = storage.getItem("cliprelay-theme");
       if (choices.has(saved)) selected = saved;
     } catch {
-      reportError("Không đọc được lựa chọn giao diện đã lưu.");
+      reportError("Could not read the saved theme.");
     }
     function apply() {
       element.dataset.theme = selected === "system" ? (media.matches ? "light" : "dark") : selected;
@@ -25,7 +25,7 @@
           storage.setItem("cliprelay-theme", selected);
           reportError("");
         } catch {
-          reportError("Không lưu được lựa chọn giao diện.");
+          reportError("Could not save the selected theme.");
         }
       });
     }
