@@ -4,7 +4,7 @@
 
 ## Sử dụng
 
-Các tính năng Telegram, dịch và theo dõi được mô tả dưới đây hiện chỉ có trong mã nguồn; Release v1.0.0 chưa hỗ trợ. Build từ mã nguồn theo hướng dẫn bên dưới để sử dụng chúng.
+Release v1.0.0 là phiên bản cũ và chưa hỗ trợ các tính năng Telegram, dịch và theo dõi Edge được mô tả dưới đây.
 
 Mở **Settings** để cấu hình bot và kênh. Trên màn hình chính, dán link bài viết hoặc video, chọn kênh và chế độ nội dung rồi nhấn **Post to Telegram**. Hỗ trợ các link video/bài viết thông dụng, bao gồm link Threads có đuôi `/media`, YouTube Shorts, TikTok và Facebook Reels; link kênh, trang cá nhân và playlist không được nhận. Link YouTube có playlist chỉ tải video được chọn. Sau khi xử lý thành công, link đã gửi được xóa khỏi ô nhập; nếu có lỗi hoặc bạn đã nhập link khác, ô được giữ nguyên. Video được lưu trên máy; nhấn **Show file** để chọn tệp cuối trong Explorer. **Download only** không cần cấu hình các dịch vụ.
 
